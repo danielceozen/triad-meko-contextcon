@@ -3,7 +3,13 @@
 // live browser sits cleanly docked on the right with independent navigation.
 const { app, BrowserWindow, WebContentsView, ipcMain, session } = require("electron");
 const path = require("path");
+const fs = require("fs");
 const cfg = require("./workbench.desktop.json");
+
+// Prevent GPU process crashes (exit_code=34) on older Intel HD drivers
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch("disable-gpu");
+app.commandLine.appendSwitch("disable-gpu-compositing");
 
 let mainWin = null;
 let workbenchView = null;
@@ -73,6 +79,13 @@ function createWindow() {
 
   mainWin.contentView.addChildView(workbenchView);
   mainWin.contentView.addChildView(sideView);
+
+  workbenchView.webContents.on("did-fail-load", (_e, code, desc, url) => {
+    fs.appendFileSync(
+      path.join(__dirname, "desktop_err.log"),
+      `[${new Date().toISOString()}] workbench load failed (${code}): ${desc} @ ${url}\n`
+    );
+  });
 
   workbenchView.webContents.loadURL(cfg.backend.url);
   const startUrl = safeHttpUrl(cfg.browser.default_url) || "https://mekodata.ai/";

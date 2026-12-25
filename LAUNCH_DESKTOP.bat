@@ -9,9 +9,12 @@ if errorlevel 1 (
   timeout /t 2 /nobreak >nul
 )
 
-cd /d "%~dp0desktop"
-if not exist "node_modules\electron" (
+REM Launch electron.exe directly (avoids .cmd shim hangs) with GPU disabled for Intel HD stability
+set "EL_EXE=%~dp0desktop\node_modules\electron\dist\electron.exe"
+if not exist "%EL_EXE%" (
   echo Installing Electron desktop wrapper (first run only)...
+  cd /d "%~dp0desktop"
   call npm.cmd install
 )
-start "" "%~dp0desktop\node_modules\.bin\electron.cmd" "%~dp0desktop"
+start "" "%EL_EXE%" --disable-gpu "%~dp0desktop"
+exit /b 0
