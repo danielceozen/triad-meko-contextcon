@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 ROOT = Path(__file__).resolve().parent
 
 BUILTIN_SKILLS: List[Dict[str, str]] = [
+    {"id": "adaptive-chameleon", "owner": "All", "summary": "Automatically read any task's nature, stakes, and environment and adapt tone, strategy, and tooling on the fly — prepared, on point, and tough under pressure."},
     {"id": "meko-shared-memory", "owner": "All", "summary": "Search Meko before planning; store decisions, artifacts, and token metrics inside one traced conversation."},
     {"id": "meko-self-learning", "owner": "Leo", "summary": "Promote verified fixes (memory_promote) and inspect selflearning_status / shortfalls after real runs."},
     {"id": "verbatim-system-prompt", "owner": "Celtic", "summary": "Send role=system unchanged as message #0; bypass prompt-stripping proxies."},
