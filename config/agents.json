@@ -1,7 +1,7 @@
 {
   "project": "Triad + Leo + Meko (ContextCon: Remember Everything)",
   "track": "One Memory, Every Coding Agent",
-  "meko_datapack": "triad-coding-standards",
+  "meko_datapack": "meko_default_datapack",
   "agents": {
     "atom": {
       "display_name": "Atom",
