@@ -21,7 +21,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from meko_context import scrub_secrets
 
-VOICEBOX_URL = os.environ.get("VOICEBOX_URL", "http://127.0.0.1:17493").rstrip("/")
+VOICEBOX_URL = os.environ.get("VOICEBOX_URL", "http://127.0.0.1:17493").strip().rstrip("/")
 TARGET_RATE = 24000
 TARGET_FRAMES = TARGET_RATE * 30  # exact 30.000s
 

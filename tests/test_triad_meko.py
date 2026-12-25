@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from atoms_swarm import extract_urls, run_swarm, safe_fetch_preview
+import browser_engine as be
 from engine.providers import chat_completion
 from meko_context import MekoContextClient, scrub_secrets
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
@@ -231,6 +232,16 @@ class TestTriadMekoV2(unittest.TestCase):
         # Low-noise alerts fired for Celtic holding Leo + Ara holding Celtic + final Ara hold
         self.assertTrue(any(e["agent"] == "celtic" and e["blocking"] for e in bad_run["voice_events"]))
         self.assertTrue(any(e["agent"] == "ara" and e["blocking"] for e in bad_run["voice_events"]))
+
+    def test_browser_engine_status_and_safety(self) -> None:
+        st = be.engine_status()
+        self.assertTrue(st["playwright"]["installed"])
+        self.assertTrue(st["selenium"]["installed"])
+        for bad in ("file:///C:/Windows/win.ini", "http://127.0.0.1:8088/", "http://169.254.169.254/"):
+            with self.assertRaises(ValueError):
+                be._validate_url(bad)
+        with self.assertRaises(ValueError):
+            be.resolve_screenshot_path("../app.py")
 
 
 if __name__ == "__main__":

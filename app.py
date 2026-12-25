@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""app.py — Triad + Leo + Celtic · Meko Live Studio Workbench v2.1 (ContextCon).
+"""app.py — Triad Studio v3.0 (Antigravity-Style Agent Desktop + Playwright + Selenium + Live Meko).
 
-Zero-dependency Python web workbench (stdlib ThreadingHTTPServer) combining:
-  - Live Yugabyte Meko MCP (49 real tools: memory, promotion, artifacts, tokens, self-learning)
-  - MIT-licensed Jamie Pine Voicebox integration (:17493, chatterbox_turbo + local Whisper STT)
-  - Parallel Chained Swarm (one shared live Meko conversation):
-      Track A: Atom  -> Evening checks Atom -> Ara checks Evening
-      Track B: Leo   -> Celtic checks Leo   -> Ara checks Celtic
+Features:
+  - Antigravity-style IDE layout (sleek top bar, left icon activity rail, center Mission timeline + pinned bottom composer)
+  - Docked live Chromium side browser in Electron (with Back/Forward/Reload/URL/Attach/Shot/DevTools)
+  - Real Playwright & Selenium browser automation + inline PNG screenshots + link/DOM inspector
+  - Live Yugabyte Meko MCP (49 real tools, clean contextcon_demo datapack)
+  - MIT Voicebox integration (5 exact 30.000s voices, chatterbox_turbo + local Whisper STT)
+  - Exact parallel review chain:
+      Track A: Atom -> Evening checks Atom -> Ara checks Evening
+      Track B: Leo  -> Celtic checks Leo   -> Ara checks Celtic
       Gate:    Ara Final Gatekeeper sign-off across BOTH lanes
-  - Direct wake-word addressing ("Hey Evening", "Hey Atom", etc.) & sequential 5-voice Headcount
-  - Isolated Python Code Sandbox (scrubbed env, timeout) + 2-Qubit Statevector Simulator
-  - Built-in safe Browser Preview + Electron docked side-browser bridge
-  - Combined Tools & Skills Explorer (49 Meko + 42 Twins catalog + 11 Skills)
-
-Run:
-  python app.py
-Open:
-  http://127.0.0.1:8088
+  - Direct wake words ("Hey Evening", "Hey Atom", etc.) & sequential 5-voice Headcount
+  - Isolated Python Code Sandbox + 2-Qubit Quantum Statevector Simulator
 """
 from __future__ import annotations
 
@@ -31,6 +27,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import browser_engine as be
 import voicebox_bridge as vb
 from atoms_swarm import extract_urls, run_swarm, safe_fetch_preview
 from meko_context import MekoContextClient
@@ -59,270 +56,376 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Triad + Leo + Celtic · Studio Workbench v2.1</title>
+<title>Triad Studio v3.0 · Agent Desktop</title>
 <style>
-  :root { --bg:#0b0f14; --card:#131922; --panel:#0f141c; --border:#273142; --fg:#e6edf3; --dim:#8b949e; --ok:#3fb950; --warn:#d29922; --err:#f85149; --accent:#58a6ff; }
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#11161d; --border:#262c36; --border2:#30363d;
+    --fg:#e6edf3; --dim:#8b949e; --ok:#3fb950; --warn:#d29922; --err:#f85149; --accent:#2f81f7;
+    --rail:#0a0e14;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
-  header { padding:12px 18px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:var(--panel); }
-  h1 { font-size:16px; margin:0; }
-  .pills { display:flex; gap:6px; flex-wrap:wrap; }
-  .pill { font-size:11px; padding:3px 9px; border-radius:999px; border:1px solid var(--border); background:var(--card); }
-  .ok { border-color:var(--ok); color:var(--ok); }
-  .warn { border-color:var(--warn); color:var(--warn); }
-  .err { border-color:var(--err); color:var(--err); }
-  nav { display:flex; gap:6px; padding:9px 18px; border-bottom:1px solid var(--border); background:var(--panel); flex-wrap:wrap; }
-  nav button.active { background:#1f6feb; border-color:#388bfd; color:#fff; font-weight:600; }
-  main { max-width:1240px; margin:0 auto; padding:14px 18px; }
-  section.tab { display:none; }
-  section.tab.active { display:grid; gap:12px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:13px; }
-  .card h2 { font-size:14px; margin:0 0 6px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
-  .role { font-size:12px; color:var(--dim); margin-bottom:7px; line-height:1.35; }
-  .uuid { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:var(--dim); word-break:break-all; margin-bottom:8px; }
-  button { background:#1c2431; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:7px 11px; font-size:12.5px; cursor:pointer; }
-  button:hover { border-color:var(--accent); }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  ::-webkit-scrollbar { width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb { background:#30363d; border-radius:99px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+
+  .app { display:grid; grid-template-rows:42px 1fr; height:100vh; }
+  .topbar {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:0 12px; background:var(--panel); border-bottom:1px solid var(--border); user-select:none;
+  }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:13px; letter-spacing:.02em; white-space:nowrap; }
+  .brand .orb { width:10px; height:10px; border-radius:50%; background:linear-gradient(135deg,#2f81f7,#3fb950); box-shadow:0 0 8px rgba(47,129,247,.6); }
+  .pills { display:flex; gap:5px; align-items:center; overflow:hidden; flex-wrap:nowrap; }
+  .pill { font-size:10.5px; padding:2px 8px; border-radius:999px; border:1px solid var(--border2); background:var(--panel2); color:var(--dim); white-space:nowrap; display:inline-flex; align-items:center; gap:4px; }
+  .pill .dot { width:6px; height:6px; border-radius:50%; background:var(--dim); }
+  .pill.ok { border-color:rgba(63,185,80,.45); color:#7ee787; } .pill.ok .dot { background:var(--ok); }
+  .pill.warn { border-color:rgba(210,153,34,.5); color:#e3b341; } .pill.warn .dot { background:var(--warn); }
+  .pill.err { border-color:rgba(248,81,73,.5); color:#ff7b72; } .pill.err .dot { background:var(--err); }
+  .top-actions { display:flex; gap:5px; align-items:center; }
+
+  .shell { display:grid; grid-template-columns:58px 1fr; min-height:0; }
+  .rail {
+    background:var(--rail); border-right:1px solid var(--border); display:flex; flex-direction:column;
+    align-items:center; padding:8px 0; gap:6px; user-select:none;
+  }
+  .rail button {
+    width:46px; height:46px; padding:4px 2px; border-radius:10px; border:1px solid transparent;
+    background:transparent; color:var(--dim); font-size:10px; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:2px; cursor:pointer;
+  }
+  .rail button .ico { font-size:16px; line-height:1; }
+  .rail button:hover { background:#161b22; color:var(--fg); }
+  .rail button.active { background:#1c2838; border-color:rgba(47,129,247,.6); color:#fff; }
+
+  .workspace { display:grid; grid-template-rows:1fr auto; min-height:0; min-width:0; }
+  .views { overflow:auto; padding:12px 14px; min-height:0; }
+  section.view { display:none; }
+  section.view.active { display:grid; gap:10px; }
+
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; }
+  .card h2 { font-size:13px; margin:0 0 6px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .muted { font-size:11.5px; color:var(--dim); line-height:1.4; }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:var(--dim); word-break:break-all; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:9px; }
+  .row { display:flex; gap:7px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+
+  button {
+    background:#21262d; color:var(--fg); border:1px solid var(--border2); border-radius:7px;
+    padding:6px 10px; font-size:12px; cursor:pointer; white-space:nowrap;
+  }
+  button:hover { border-color:#58a6ff; }
   button.primary { background:#1f6feb; border-color:#388bfd; color:#fff; font-weight:600; }
+  button.primary:hover { background:#388bfd; }
   button.listening { background:#b62324; border-color:#f85149; color:#fff; font-weight:600; }
-  input, textarea, select { width:100%; background:#0b0f14; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:13px; font-family:inherit; }
-  textarea { font-family:ui-monospace,Consolas,monospace; min-height:110px; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:9px; }
-  pre { background:#0b0f14; border:1px solid var(--border); border-radius:8px; padding:11px; font-size:11.5px; overflow:auto; max-height:340px; white-space:pre-wrap; margin:9px 0 0; }
-  audio { width:100%; margin-top:8px; height:34px; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-  .chip { font-size:11px; background:#0b0f14; border:1px solid var(--border); padding:3px 8px; border-radius:6px; color:var(--fg); }
-  iframe { width:100%; height:360px; border:1px solid var(--border); border-radius:8px; background:#fff; margin-top:9px; }
-  .chain-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px; margin-top:9px; }
-  .chain-step { background:#0b0f14; border:1px solid var(--border); border-radius:8px; padding:9px 10px; font-size:12px; }
-  .chain-step.pass { border-color:var(--ok); }
-  .chain-step.hold { border-color:var(--err); }
+
+  input, textarea, select {
+    width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--border2);
+    border-radius:7px; padding:8px 10px; font-size:12.5px; font-family:inherit; outline:none;
+  }
+  input:focus, textarea:focus, select:focus { border-color:#388bfd; }
+  textarea.code { font-family:ui-monospace,Consolas,monospace; min-height:110px; }
+  pre {
+    background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px;
+    font-family:ui-monospace,Consolas,monospace; font-size:11.5px; overflow:auto; max-height:280px; white-space:pre-wrap; margin:8px 0 0;
+  }
+  audio { width:100%; height:32px; margin-top:7px; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .chip { font-size:10.5px; background:var(--bg); border:1px solid var(--border2); padding:2px 8px; border-radius:6px; color:var(--fg); }
+
+  /* Antigravity-style Mission Feed */
+  .feed { display:flex; flex-direction:column; gap:10px; }
+  .msg { border:1px solid var(--border); border-radius:10px; padding:11px 12px; background:var(--panel); }
+  .msg.user { border-left:3px solid var(--accent); background:#111926; }
+  .msg.ok { border-left:3px solid var(--ok); }
+  .msg.hold { border-left:3px solid var(--err); }
+  .msg-head { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; font-weight:600; margin-bottom:5px; }
+  .chain-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:7px; margin-top:8px; }
+  .chain-step { background:var(--bg); border:1px solid var(--border2); border-radius:8px; padding:8px; font-size:11.5px; }
+  .chain-step.pass { border-color:rgba(63,185,80,.65); }
+  .chain-step.hold { border-color:rgba(248,81,73,.75); }
+  .shot-img { width:100%; max-height:300px; object-fit:contain; border-radius:8px; border:1px solid var(--border2); background:#000; margin-top:8px; }
+
+  /* Pinned bottom Command Composer */
+  .composer {
+    border-top:1px solid var(--border); background:var(--panel); padding:10px 14px;
+    display:flex; flex-direction:column; gap:7px;
+  }
+  .composer-box { display:flex; gap:8px; align-items:stretch; }
+  .composer-box textarea { min-height:54px; max-height:110px; resize:vertical; font-size:13px; }
+  .composer-bar { display:flex; gap:7px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
+  .composer-bar .grp { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .composer-bar select { width:auto; padding:5px 8px; font-size:12px; }
+  .composer-bar label { font-size:11.5px; color:var(--dim); display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+  .composer-bar input[type="checkbox"] { width:auto; }
+  .links-list a { color:#58a6ff; text-decoration:none; font-size:11.5px; }
+  .links-list a:hover { text-decoration:underline; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Triad + Leo + Celtic · Studio Workbench v2.1</h1>
-  <div class="pills" id="statusPills"><span class="pill">Checking live services...</span></div>
-</header>
-<nav id="tabs">
-  <button class="active" data-tab="squad">Squad & Voices</button>
-  <button data-tab="swarm">Review Chain Swarm</button>
-  <button data-tab="sandbox">Code & Quantum Sandbox</button>
-  <button data-tab="browser">Built-in Browser</button>
-  <button data-tab="meko">Live Meko Memory</button>
-  <button data-tab="catalog">Tools & Skills</button>
-</nav>
-<main>
-  <div class="card" id="commandBar" style="margin-bottom:12px;border-color:#1f6feb">
-    <h2>
-      <span>Continuous Voice / Command Bar · Exact Review Chain</span>
-      <span class="pill ok" id="micState">Mic ready</span>
-    </h2>
-    <div class="role">
-      Click <b>Speak Task</b> once — keeps listening until you click Stop (auto-restarts in Chrome, local Whisper in desktop app).
-      Say <b>"headcount"</b> for all 5 voices, <b>"Hey Evening..."</b> / <b>"Hey Atom..."</b> to talk directly, or give any task/URL to run:
-      <b>Evening checks Atom → Ara checks Evening</b> &nbsp;|&nbsp; <b>Celtic checks Leo → Ara checks Celtic</b> → <b>Ara Gatekeeper</b>.
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><span class="orb"></span> TRIAD STUDIO <span style="color:var(--dim);font-weight:400">v3.0</span></div>
+    <div class="pills" id="statusPills"><span class="pill">Connecting...</span></div>
+    <div class="top-actions">
+      <button onclick="runHeadcount()" title="Sequential 5-Voice Roll Call">Headcount</button>
+      <button id="sideToggleBtn" style="display:none" onclick="toggleSideBrowser()">Side Browser</button>
+      <button id="devBtn" style="display:none" onclick="desktop.toggleDevTools()">Dev</button>
     </div>
-    <textarea id="swarmTask" style="min-height:66px;font-family:inherit" placeholder="Speak or paste a command... e.g. 'headcount' | 'Hey Evening, what did we decide?' | 'Check https://mekodata.ai/ and verify sandbox isolation.'"></textarea>
-    <div class="row">
-      <input id="attachedUrls" placeholder="Attached browser URL(s), comma-separated (links in task auto-attach & open in side browser)" style="flex:1;min-width:220px" />
-    </div>
-    <div class="row">
-      <button id="micBtn" onclick="toggleMic()">Speak Task</button>
-      <button onclick="pasteTask()">Paste</button>
-      <button class="primary" onclick="runSmartCommand()">Run Command</button>
-      <button onclick="runHeadcount()">Headcount (5 Voices)</button>
-      <button id="sideToggleBtn" style="display:none" onclick="toggleSideBrowser()">Toggle Side Browser</button>
-      <label style="font-size:12px;color:var(--dim)"><input type="checkbox" id="swarmCeltic" checked style="width:auto" /> Live Celtic (Grok 3 Mini)</label>
-      <label style="font-size:12px;color:var(--dim)"><input type="checkbox" id="speakBack" checked style="width:auto" /> Voice replies ON</label>
-      <label style="font-size:12px;color:var(--dim)"><input type="checkbox" id="autoRunMic" style="width:auto" /> Auto-run on Stop</label>
-    </div>
-    <div id="attachedLinks" class="chips"></div>
-  </div>
+  </header>
 
-  <section class="tab active" id="tab-squad">
-    <div class="grid" id="agentGrid"></div>
-    <div class="card">
-      <h2>
-        <span>Live Voicebox Queue (MIT · chatterbox_turbo · 30.000s Exact Clones)</span>
-        <span class="pill" id="queueState">Idle</span>
-      </h2>
-      <div class="role">Sequential playback queue — voices play cleanly one after another without cutting off or talking over each other.</div>
-      <audio id="voicePlayer" controls></audio>
-      <pre id="voiceOut">Ready.</pre>
-    </div>
-  </section>
+  <div class="shell">
+    <nav class="rail" id="rail">
+      <button class="active" data-view="mission" title="Mission Timeline & Chained Squad"><span class="ico">&#9889;</span><span>Mission</span></button>
+      <button data-view="browser" title="Playwright & Selenium Automation"><span class="ico">&#127760;</span><span>Browser</span></button>
+      <button data-view="agents" title="5 Agents & Voicebox 30s Clones"><span class="ico">&#127908;</span><span>Voices</span></button>
+      <button data-view="sandbox" title="Python Sandbox & 2-Qubit Sim"><span class="ico">&#129514;</span><span>Sandbox</span></button>
+      <button data-view="meko" title="Live Yugabyte Meko (49 Tools)"><span class="ico">&#129504;</span><span>Meko</span></button>
+      <button data-view="skills" title="11 Skills & 42 Twins Tools"><span class="ico">&#128295;</span><span>Skills</span></button>
+    </nav>
 
-  <section class="tab" id="tab-swarm">
-    <div class="card">
-      <h2>
-        <span>Chained Review Swarm (2 Parallel Lanes → Ara Final Gatekeeper)</span>
-        <span class="pill" id="gateBadge">Idle</span>
-      </h2>
-      <div class="role">Track A: <b>Atom</b> → <b>Evening checks Atom</b> → <b>Ara checks Evening</b> &nbsp;&nbsp;|&nbsp;&nbsp; Track B: <b>Leo</b> → <b>Celtic checks Leo</b> → <b>Ara checks Celtic</b>. Full logs stay here; mid-run voice speaks only on blockers/holds + Ara closing sign-off.</div>
-      <div class="row">
-        <button class="primary" onclick="runSwarm()">Run Full Review Chain</button>
-        <button onclick="runHeadcount()">Test Roll Call (5 Voices)</button>
-      </div>
-      <div id="reviewChainBoard" class="chain-grid"></div>
-      <div id="swarmPages" class="grid" style="margin-top:10px"></div>
-      <pre id="swarmOut">Idle. Speak or paste a task above and click "Run Command".</pre>
-    </div>
-  </section>
+    <div class="workspace">
+      <div class="views">
+        <!-- MISSION VIEW (Antigravity-style timeline) -->
+        <section class="view active" id="view-mission">
+          <div class="msg ok">
+            <div class="msg-head">
+              <span>Squad Command Ready · Evening = Atom - Ara - Leo - Celtic</span>
+              <span class="pill ok"><span class="dot"></span>Review Chain Armed</span>
+            </div>
+            <div class="muted">
+              <b>Track A:</b> Atom &#8594; Evening checks Atom &#8594; Ara checks Evening &nbsp;|&nbsp;
+              <b>Track B:</b> Leo &#8594; Celtic checks Leo &#8594; Ara checks Celtic &nbsp;&#8594;&nbsp; <b>Ara Gatekeeper</b>.<br/>
+              Speak continuously (click <b>Speak</b> once, click <b>Stop</b> when done), paste any URL, or pick <b>Playwright</b> / <b>Selenium</b> right below to drive a real browser + capture screenshots.
+            </div>
+          </div>
+          <div class="feed" id="missionFeed"></div>
+        </section>
 
-  <section class="tab" id="tab-sandbox">
-    <div class="grid">
-      <div class="card">
-        <h2>Isolated Python Code Sandbox</h2>
-        <div class="role">Runs in a fresh temp dir with scrubbed env (NO API keys or MONGO_URI exposed).</div>
-        <textarea id="sbCode">print("Hello from isolated sandbox!")
+        <!-- BROWSER AUTOMATION VIEW (Playwright + Selenium) -->
+        <section class="view" id="view-browser">
+          <div class="card">
+            <h2>
+              <span>Real Browser Automation · Playwright &amp; Selenium</span>
+              <span id="browserEngineBadges" class="pills"></span>
+            </h2>
+            <div class="row">
+              <input id="autoUrl" value="https://mekodata.ai/" placeholder="https://..." style="flex:1;min-width:200px" />
+              <select id="autoEngine" style="width:130px">
+                <option value="playwright">Playwright</option>
+                <option value="selenium">Selenium</option>
+              </select>
+              <select id="autoAction" style="width:130px">
+                <option value="screenshot">Open + Shot</option>
+                <option value="click">Click Selector</option>
+                <option value="type">Fill Input</option>
+                <option value="eval">Run JS</option>
+              </select>
+            </div>
+            <div class="row">
+              <input id="autoSelector" placeholder="CSS selector (for click/type), e.g. a, input[name=q], #submit" style="flex:1;min-width:180px" />
+              <input id="autoText" placeholder="Text to type OR JS expression (for type/eval)" style="flex:1;min-width:180px" />
+            </div>
+            <div class="row">
+              <button class="primary" onclick="runBrowserAuto()">Run Automation</button>
+              <button onclick="openInSideBrowser(document.getElementById('autoUrl').value)">Open in Side Browser</button>
+              <button onclick="fetchPreviewOnly()">Fast Text Fetch</button>
+              <button onclick="attachUrl(document.getElementById('autoUrl').value)">Attach URL to Composer</button>
+              <label style="font-size:12px;color:var(--dim);display:inline-flex;align-items:center;gap:4px">
+                <input type="checkbox" id="autoHeadless" checked style="width:auto" /> Headless
+              </label>
+            </div>
+            <div id="autoShotWrap"></div>
+            <div id="autoLinks" class="links-list chips"></div>
+            <pre id="autoOut">Pick Playwright or Selenium and click "Run Automation" to drive a real browser and capture a live screenshot.</pre>
+          </div>
+        </section>
+
+        <!-- AGENTS & VOICES VIEW -->
+        <section class="view" id="view-agents">
+          <div class="grid" id="agentGrid"></div>
+          <div class="card">
+            <h2>
+              <span>Sequential Voicebox Queue (chatterbox_turbo · 30.000s Exact Clones)</span>
+              <span class="pill ok" id="queueState">Idle</span>
+            </h2>
+            <audio id="voicePlayer" controls></audio>
+            <pre id="voiceOut">Ready.</pre>
+          </div>
+        </section>
+
+        <!-- SANDBOX VIEW -->
+        <section class="view" id="view-sandbox">
+          <div class="grid">
+            <div class="card">
+              <h2>Isolated Python Code Sandbox</h2>
+              <div class="muted">Fresh temp dir, scrubbed env (NO API keys or MONGO_URI exposed).</div>
+              <textarea id="sbCode" class="code" style="margin-top:8px">print("Hello from isolated sandbox!")
 print("2 ** 10 =", 2 ** 10)</textarea>
-        <div class="row"><button class="primary" onclick="runSandbox()">Run Code</button></div>
-        <pre id="sbOut">Ready.</pre>
-      </div>
-      <div class="card">
-        <h2>2-Qubit Quantum Statevector Simulator</h2>
-        <div class="role">Real complex linear algebra (H, X, CNOT). Default: Bell state |Φ+&gt; = (|00&gt;+|11&gt;)/√2.</div>
-        <textarea id="qGates">[
+              <div class="row"><button class="primary" onclick="runSandbox()">Run Code</button></div>
+              <pre id="sbOut">Ready.</pre>
+            </div>
+            <div class="card">
+              <h2>2-Qubit Quantum Statevector Simulator</h2>
+              <div class="muted">Real complex linear algebra (H, X, CNOT). Default: Bell state |&#934;+&gt;.</div>
+              <textarea id="qGates" class="code" style="margin-top:8px">[
   {"gate": "H", "target": 0},
   {"gate": "CNOT", "control": 0, "target": 1}
 ]</textarea>
-        <div class="row"><button class="primary" onclick="runQuantum()">Simulate Circuit</button></div>
-        <pre id="qOut">Ready.</pre>
-      </div>
-    </div>
-  </section>
+              <div class="row"><button class="primary" onclick="runQuantum()">Simulate Circuit</button></div>
+              <pre id="qOut">Ready.</pre>
+            </div>
+          </div>
+        </section>
 
-  <section class="tab" id="tab-browser">
-    <div class="card">
-      <h2>Built-in Safe Browser Interface</h2>
-      <div class="row">
-        <input id="browserUrl" value="https://mekodata.ai/" style="flex:1" />
-        <button class="primary" onclick="fetchPage()">Fetch Preview</button>
-        <button onclick="loadIframe()">Load Frame / Side Pane</button>
-        <button onclick="attachCurrentBrowserUrl()">Attach to Squad Task</button>
-      </div>
-      <pre id="browserOut">Enter an http(s) URL to inspect text or open in the docked side browser.</pre>
-      <iframe id="browserFrame" sandbox="allow-scripts allow-same-origin" title="Built-in Browser Preview"></iframe>
-    </div>
-  </section>
+        <!-- LIVE MEKO VIEW -->
+        <section class="view" id="view-meko">
+          <div class="grid">
+            <div class="card">
+              <h2>Search Live Meko</h2>
+              <input id="searchQ" placeholder="pass_through, verified, decision..." />
+              <div class="row"><button class="primary" onclick="searchMeko()">Search</button></div>
+            </div>
+            <div class="card">
+              <h2>Save Memory (Auto-Scrubbed)</h2>
+              <input id="memText" placeholder="Decision, standard, or fix" />
+              <div class="row"><button class="primary" onclick="addMem()">Save</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Run Any Live Meko Tool (49)</h2>
+            <div class="row">
+              <select id="mekoToolSelect" onchange="onMekoToolPick()" style="flex:1;min-width:200px">
+                <option value="">Loading 49 live Meko tools...</option>
+              </select>
+              <button class="primary" onclick="runSelectedMekoTool()">Run Tool</button>
+              <button onclick="mekoSelfLearning()">Self-Learning</button>
+              <button onclick="listMekoTools()">List 49</button>
+            </div>
+            <div id="mekoToolDesc" class="muted" style="margin-top:6px"></div>
+            <textarea id="mekoToolArgs" class="code" style="min-height:80px;margin-top:6px">{}</textarea>
+            <pre id="mekoOut">Ready.</pre>
+          </div>
+        </section>
 
-  <section class="tab" id="tab-meko">
-    <div class="grid">
-      <div class="card">
-        <h2>Search Live Meko</h2>
-        <input id="searchQ" placeholder="pass_through, verified, standard..." />
-        <div class="row"><button class="primary" onclick="searchMeko()">Search</button></div>
+        <!-- SKILLS & TOOLS VIEW -->
+        <section class="view" id="view-skills">
+          <div class="card">
+            <h2>Combined Skills (<span id="skillsCnt">0</span>)</h2>
+            <div id="skillsList" class="grid"></div>
+          </div>
+          <div class="card">
+            <h2>Twins Tool Catalog (<span id="twinsCnt">0</span> modules)</h2>
+            <div id="twinsList" class="chips"></div>
+          </div>
+        </section>
       </div>
-      <div class="card">
-        <h2>Save to Live Meko (Auto-Scrubbed)</h2>
-        <input id="memText" placeholder="Decision, standard, or fix" />
-        <div class="row"><button class="primary" onclick="addMem()">Save</button></div>
-      </div>
-    </div>
-    <div class="card">
-      <h2>Run Any Live Meko Tool (49)</h2>
-      <div class="role">Pick any tool from the live server — <code>conversation_id</code> and <code>datapack_id</code> (<code>contextcon_demo</code>) auto-fill when blank.</div>
-      <div class="row">
-        <select id="mekoToolSelect" onchange="onMekoToolPick()" style="flex:1;min-width:220px">
-          <option value="">Loading 49 live Meko tools...</option>
-        </select>
-        <button class="primary" onclick="runSelectedMekoTool()">Run Tool</button>
-      </div>
-      <div id="mekoToolDesc" class="role" style="margin-top:8px"></div>
-      <textarea id="mekoToolArgs" style="min-height:90px" placeholder='{"query": "..."}'>{}</textarea>
-    </div>
-    <div class="card">
-      <div class="row" style="margin-top:0">
-        <button onclick="mekoSelfLearning()">Self-Learning Status</button>
-        <button onclick="listMekoTools()">List Live Meko Tools (49)</button>
-        <button onclick="refreshStatus()">Refresh Services</button>
-      </div>
-      <pre id="mekoOut">Ready.</pre>
-    </div>
-  </section>
 
-  <section class="tab" id="tab-catalog">
-    <div class="card">
-      <h2>Combined Skills (<span id="skillsCnt">0</span>)</h2>
-      <div id="skillsList" class="grid"></div>
+      <!-- PINNED BOTTOM COMPOSER (Antigravity feel) -->
+      <div class="composer">
+        <div id="attachedLinks" class="chips" style="margin-top:0"></div>
+        <div class="composer-box">
+          <textarea id="swarmTask" placeholder="Speak or type any mission... ('headcount' | 'Hey Evening, status?' | paste any URL | task for the squad chain)"></textarea>
+          <button class="primary" style="min-width:86px;font-size:13px" onclick="runComposer()">Run &#9654;</button>
+        </div>
+        <div class="composer-bar">
+          <div class="grp">
+            <button id="micBtn" onclick="toggleMic()">&#127908; Speak</button>
+            <button onclick="pasteTask()">Paste</button>
+            <select id="composerMode" title="Execution mode">
+              <option value="smart">Smart Squad Chain</option>
+              <option value="playwright">Drive via Playwright</option>
+              <option value="selenium">Drive via Selenium</option>
+            </select>
+            <span class="pill ok" id="micState"><span class="dot"></span>Mic ready</span>
+          </div>
+          <div class="grp">
+            <label><input type="checkbox" id="swarmCeltic" checked /> Live Celtic</label>
+            <label><input type="checkbox" id="speakBack" checked /> Voices ON</label>
+            <label><input type="checkbox" id="autoRunMic" /> Auto-run</label>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="card">
-      <h2>Twins Tool Catalog (<span id="twinsCnt">0</span> modules)</h2>
-      <div id="twinsList" class="chips"></div>
-    </div>
-  </section>
-</main>
+  </div>
+</div>
+
 <script>
 const desktop = window.workbenchDesktop || null;
-let sideBrowserVisible = true;
+let sideVisible = true;
+let attachedUrlsList = [];
+
 if (desktop && desktop.isDesktop) {
-  const sbBtn = document.getElementById('sideToggleBtn');
-  if (sbBtn) sbBtn.style.display = 'inline-block';
+  document.getElementById('sideToggleBtn').style.display = 'inline-block';
+  document.getElementById('devBtn').style.display = 'inline-block';
+  desktop.onSideUrlAttached((url) => { attachUrl(url); addFeedNote('Attached URL from Side Browser', url); });
+  desktop.onSideScreenshot((p) => {
+    if (p && p.ok) {
+      addFeedCard('Side Browser Screenshot', 'ok', `<div class="muted">${esc(p.title || '')} — ${esc(p.url || '')}</div><img class="shot-img" src="${esc(p.screenshot_url)}?t=${Date.now()}" />`);
+    }
+  });
 }
+
 function toggleSideBrowser() {
-  if (!desktop || !desktop.setSideVisible) return;
-  sideBrowserVisible = !sideBrowserVisible;
-  desktop.setSideVisible(sideBrowserVisible).catch(()=>{});
+  if (!desktop) return;
+  sideVisible = !sideVisible;
+  desktop.setSideVisible(sideVisible).catch(()=>{});
 }
-document.querySelectorAll('#tabs button').forEach(btn => {
-  btn.onclick = () => switchTab(btn.dataset.tab);
-});
+
+function switchView(name) {
+  document.querySelectorAll('#rail button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  document.querySelectorAll('section.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + name));
+}
+document.querySelectorAll('#rail button').forEach(b => { b.onclick = () => switchView(b.dataset.view); });
+
 const fmt = o => typeof o === 'string' ? o : JSON.stringify(o, null, 2);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function switchTab(name) {
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + name));
-}
+
 function extractUrlsFromText(txt) {
   return (String(txt || '').match(/https?:\/\/[^\s<>\"')\]]+/gi) || []).map(u => u.replace(/[.,;:!?]+$/, ''));
 }
-function syncUrlsFromTask(autoNavigate) {
-  const found = extractUrlsFromText(document.getElementById('swarmTask').value);
-  if (!found.length) return;
-  const cur = getAttachedUrls();
-  let changed = false;
-  found.forEach(u => { if (!cur.includes(u)) { cur.push(u); changed = true; } });
-  if (changed) {
-    document.getElementById('attachedUrls').value = cur.join(', ');
-    renderAttachedChips();
-  }
-  if (autoNavigate && desktop && desktop.navigateSideBrowser) {
-    desktop.navigateSideBrowser(found[0]).catch(()=>{});
-  }
-}
-function getAttachedUrls() {
-  return (document.getElementById('attachedUrls').value || '')
-    .split(/[\s,]+/)
-    .map(s => s.trim())
-    .filter(s => /^https?:\/\//i.test(s));
-}
-function renderAttachedChips() {
-  const urls = getAttachedUrls();
-  document.getElementById('attachedLinks').innerHTML = urls.map(u =>
-    `<span class="chip">${esc(u)} <a href="#" style="color:var(--accent);text-decoration:none" data-url="${esc(u)}" onclick="openInBrowserTab(this.dataset.url);return false;">[open]</a></span>`
+function renderAttached() {
+  document.getElementById('attachedLinks').innerHTML = attachedUrlsList.map((u, i) =>
+    `<span class="chip">${esc(u)} ` +
+    `<a href="#" style="color:#58a6ff;text-decoration:none" onclick="openInSideBrowser('${esc(u)}');return false;">[open]</a> ` +
+    `<a href="#" style="color:#ff7b72;text-decoration:none" onclick="attachedUrlsList.splice(${i},1);renderAttached();return false;">&#10005;</a></span>`
   ).join('');
 }
-function openInBrowserTab(url) {
-  document.getElementById('browserUrl').value = url;
+function attachUrl(u) {
+  const clean = String(u || '').trim();
+  if (!/^https?:\/\//i.test(clean)) return;
+  if (!attachedUrlsList.includes(clean)) { attachedUrlsList.push(clean); renderAttached(); }
+}
+function syncUrlsFromComposer(autoNav) {
+  const found = extractUrlsFromText(document.getElementById('swarmTask').value);
+  found.forEach(attachUrl);
+  if (autoNav && found.length && desktop) desktop.navigateSideBrowser(found[0]).catch(()=>{});
+}
+function openInSideBrowser(url) {
+  const clean = String(url || '').trim();
+  if (!clean) return;
+  document.getElementById('autoUrl').value = clean;
   if (desktop && desktop.navigateSideBrowser) {
-    desktop.navigateSideBrowser(url).catch(()=>{});
+    desktop.navigateSideBrowser(clean).catch(()=>{});
   } else {
-    switchTab('browser');
-    loadIframe();
+    window.open(clean, '_blank', 'noopener');
   }
-  fetchPage();
 }
-function attachCurrentBrowserUrl() {
-  const u = (document.getElementById('browserUrl').value || '').trim();
-  if (!/^https?:\/\//i.test(u)) return;
-  const cur = getAttachedUrls();
-  if (!cur.includes(u)) cur.push(u);
-  document.getElementById('attachedUrls').value = cur.join(', ');
-  renderAttachedChips();
+
+function addFeedCard(title, cls, innerHtml, badgeText) {
+  const feed = document.getElementById('missionFeed');
+  const div = document.createElement('div');
+  div.className = 'msg ' + (cls || '');
+  const badge = badgeText ? `<span class="pill ${cls==='hold'?'err':cls==='ok'?'ok':''}"><span class="dot"></span>${esc(badgeText)}</span>` : '';
+  div.innerHTML = `<div class="msg-head"><span>${esc(title)}</span>${badge}</div>${innerHtml}`;
+  feed.appendChild(div);
+  const views = document.querySelector('.views');
+  views.scrollTop = views.scrollHeight;
+  return div;
 }
-document.getElementById('attachedUrls').addEventListener('input', renderAttachedChips);
-document.getElementById('swarmTask').addEventListener('blur', () => syncUrlsFromTask(false));
+function addFeedNote(title, text) {
+  return addFeedCard(title, '', `<div class="muted">${esc(text)}</div>`);
+}
 
 async function pasteTask() {
   try {
@@ -330,16 +433,18 @@ async function pasteTask() {
     const box = document.getElementById('swarmTask');
     box.value = txt;
     box.focus();
-    syncUrlsFromTask(true);
-  } catch (e) {
-    document.getElementById('micState').textContent = 'Press Ctrl+V in box';
-  }
+    syncUrlsFromComposer(true);
+  } catch (e) { setMicUI(false, 'Press Ctrl+V', 'warn'); }
 }
+
+document.getElementById('swarmTask').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runComposer(); }
+});
 
 // =========================================================================
 // Continuous Mic Input (ZERO 3-4 word cutoff)
-//   - Desktop Electron / fallback: continuous MediaRecorder -> local Voicebox Whisper (/api/transcribe)
-//   - Chrome/Edge: continuous Web Speech API with auto-restart while micDesired === true
+//   - Electron desktop: continuous MediaRecorder -> local Whisper (/api/transcribe)
+//   - Chrome/Edge: continuous Web Speech API with auto-restart
 // =========================================================================
 let recognition = null, micDesired = false, micMode = 'idle';
 let mediaStream = null, mediaRecorder = null, audioChunks = [];
@@ -348,9 +453,9 @@ let speechPrefix = '', speechCommitted = '';
 function setMicUI(active, label, cls) {
   const btn = document.getElementById('micBtn');
   const pill = document.getElementById('micState');
-  btn.textContent = active ? 'Stop Listening' : 'Speak Task';
+  btn.innerHTML = active ? '&#9209; Stop' : '&#127908; Speak';
   btn.className = active ? 'listening' : '';
-  pill.textContent = label;
+  pill.innerHTML = `<span class="dot"></span>${esc(label)}`;
   pill.className = 'pill ' + (cls || 'ok');
 }
 
@@ -366,8 +471,8 @@ async function startLocalRecorderMic() {
       if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
       const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
       audioChunks = [];
-      if (blob.size < 400) { setMicUI(false, 'No audio captured', 'warn'); return; }
-      setMicUI(false, 'Transcribing locally (Whisper)...', 'warn');
+      if (blob.size < 400) { setMicUI(false, 'No audio', 'warn'); return; }
+      setMicUI(false, 'Transcribing...', 'warn');
       try {
         const resp = await fetch('/api/transcribe', {
           method: 'POST',
@@ -378,26 +483,20 @@ async function startLocalRecorderMic() {
         if (data.ok && data.text) {
           const box = document.getElementById('swarmTask');
           box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + data.text.trim();
-          syncUrlsFromTask(true);
-          setMicUI(false, 'Captured (local Whisper)', 'ok');
-          if (document.getElementById('autoRunMic').checked) runSmartCommand();
+          syncUrlsFromComposer(true);
+          setMicUI(false, 'Whisper OK', 'ok');
+          if (document.getElementById('autoRunMic').checked) runComposer();
         } else {
-          setMicUI(false, 'STT error: ' + (data.error || 'empty'), 'err');
+          setMicUI(false, 'STT error', 'err');
         }
-      } catch (e) {
-        setMicUI(false, 'STT failed: ' + e.message, 'err');
-      }
+      } catch (e) { setMicUI(false, 'STT failed', 'err'); }
       micMode = 'idle';
     };
     micMode = 'local';
     micDesired = true;
     mediaRecorder.start(250);
-    setMicUI(true, 'Recording (Local Whisper)... Click Stop', 'ok');
-  } catch (e) {
-    micDesired = false;
-    micMode = 'idle';
-    setMicUI(false, 'Mic denied: ' + e.message, 'err');
-  }
+    setMicUI(true, 'Recording...', 'ok');
+  } catch (e) { micDesired = false; micMode = 'idle'; setMicUI(false, 'Mic denied', 'err'); }
 }
 
 function startWebSpeechContinuous() {
@@ -408,7 +507,6 @@ function startWebSpeechContinuous() {
   speechCommitted = '';
   micDesired = true;
   micMode = 'webspeech';
-
   const boot = () => {
     if (!micDesired) return;
     recognition = new SR();
@@ -416,37 +514,30 @@ function startWebSpeechContinuous() {
     recognition.continuous = true;
     recognition.interimResults = true;
     let sessionFinal = '';
-    recognition.onstart = () => setMicUI(true, 'Listening (Continuous)... Click Stop', 'ok');
+    recognition.onstart = () => setMicUI(true, 'Listening...', 'ok');
     recognition.onresult = (ev) => {
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const t = ev.results[i][0].transcript;
         if (ev.results[i].isFinal) sessionFinal += t + ' '; else interim += t;
       }
-      const parts = [speechPrefix, speechCommitted, sessionFinal, interim].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-      box.value = parts;
+      box.value = [speechPrefix, speechCommitted, sessionFinal, interim].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
     };
     recognition.onerror = (ev) => {
       if (ev.error === 'network' || ev.error === 'service-not-allowed') {
         micDesired = false;
         try { recognition.abort(); } catch (_) {}
         startLocalRecorderMic();
-        return;
-      }
-      if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
-        document.getElementById('micState').textContent = 'Mic: ' + ev.error;
       }
     };
     recognition.onend = () => {
       if (sessionFinal.trim()) speechCommitted = (speechCommitted + ' ' + sessionFinal).trim();
-      if (micDesired) {
-        setTimeout(() => { if (micDesired) { try { boot(); } catch (_) {} } }, 120);
-      } else {
+      if (micDesired) setTimeout(() => { if (micDesired) { try { boot(); } catch (_) {} } }, 120);
+      else {
         micMode = 'idle';
-        syncUrlsFromTask(true);
-        const hasTxt = Boolean(box.value.trim());
-        setMicUI(false, hasTxt ? 'Captured voice task' : 'Mic ready', 'ok');
-        if (hasTxt && document.getElementById('autoRunMic').checked) runSmartCommand();
+        syncUrlsFromComposer(true);
+        setMicUI(false, box.value.trim() ? 'Captured' : 'Mic ready', 'ok');
+        if (box.value.trim() && document.getElementById('autoRunMic').checked) runComposer();
       }
     };
     try { recognition.start(); } catch (_) { startLocalRecorderMic(); }
@@ -457,38 +548,26 @@ function startWebSpeechContinuous() {
 function toggleMic() {
   if (micDesired) {
     micDesired = false;
-    if (micMode === 'local' && mediaRecorder && mediaRecorder.state !== 'inactive') {
-      mediaRecorder.stop();
-    } else if (micMode === 'webspeech' && recognition) {
-      recognition.stop();
-    } else {
-      setMicUI(false, 'Mic ready', 'ok');
-    }
+    if (micMode === 'local' && mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+    else if (micMode === 'webspeech' && recognition) recognition.stop();
+    else setMicUI(false, 'Mic ready', 'ok');
     return;
   }
-  // Inside Electron, Google Web Speech lacks API keys — go straight to rock-solid local Whisper.
-  if (desktop && desktop.isDesktop) {
-    startLocalRecorderMic();
-  } else {
-    startWebSpeechContinuous();
-  }
+  if (desktop && desktop.isDesktop) startLocalRecorderMic();
+  else startWebSpeechContinuous();
 }
 
 // =========================================================================
-// Serialized Voicebox Audio Queue (NO overlapping or silent drops)
+// Serialized Voice Queue (NO overlapping voices)
 // =========================================================================
 const speechQueue = [];
 let speechBusy = false;
-
 function enqueueSpeechEvents(events) {
   if (!Array.isArray(events) || !events.length) return;
-  events.forEach(ev => {
-    if (ev && ev.speak && ev.text) speechQueue.push(ev);
-  });
+  events.forEach(ev => { if (ev && ev.speak && ev.text) speechQueue.push(ev); });
   document.getElementById('queueState').textContent = `${speechQueue.length + (speechBusy ? 1 : 0)} queued`;
   if (!speechBusy) drainSpeechQueue();
 }
-
 async function drainSpeechQueue() {
   if (speechBusy) return;
   speechBusy = true;
@@ -497,13 +576,12 @@ async function drainSpeechQueue() {
   const player = document.getElementById('voicePlayer');
   while (speechQueue.length) {
     const ev = speechQueue.shift();
-    qState.textContent = `Speaking: ${ev.display_name || ev.agent} (${speechQueue.length} left)`;
+    qState.textContent = `Speaking: ${ev.display_name || ev.agent}`;
     qState.className = 'pill warn';
-    out.textContent = `Generating ${ev.display_name || ev.agent} (${ev.kind || 'reply'}) via Voicebox chatterbox_turbo...`;
+    out.textContent = `Generating ${ev.display_name || ev.agent} via Voicebox chatterbox_turbo...`;
     try {
       const r = await (await fetch('/api/speak', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agent: ev.agent, text: ev.text, wait: true }),
       })).json();
       out.textContent = fmt(r);
@@ -515,142 +593,136 @@ async function drainSpeechQueue() {
           player.src = r.audio_url + '?t=' + Date.now();
           player.play().catch(done);
         });
-      } else {
-        qState.textContent = `Voice error (${ev.agent})`;
-        qState.className = 'pill err';
-      }
-    } catch (e) {
-      out.textContent = `Voicebox bridge error for ${ev.agent}: ${e}`;
-      qState.className = 'pill err';
-    }
+      } else { qState.textContent = `Voice err (${ev.agent})`; qState.className = 'pill err'; }
+    } catch (e) { out.textContent = String(e); qState.className = 'pill err'; }
   }
   qState.textContent = 'Idle';
   qState.className = 'pill ok';
   speechBusy = false;
 }
-
-async function speakText(agent, label, text) {
-  enqueueSpeechEvents([{ agent, display_name: label, kind: 'direct', text, speak: true }]);
-}
-async function speakTest(agent, label) {
-  return speakText(agent, label, `${label} online and connected to live Yugabyte Meko.`);
+function speakTest(agent, label) {
+  enqueueSpeechEvents([{ agent, display_name: label, kind: 'direct', text: `${label} online and ready.`, speak: true }]);
 }
 
-async function refreshStatus() {
-  const st = await (await fetch('/api/status')).json();
-  const models = (st.voicebox.loaded_models || []).join(', ') || 'none';
-  document.getElementById('statusPills').innerHTML =
-    `<span class="pill ${st.meko.configured?'ok':'warn'}">Meko: ${st.meko.configured?'LIVE':'NEEDS KEY'}</span>` +
-    `<span class="pill ${st.voicebox.up?'ok':'err'}">Voicebox: ${st.voicebox.up?st.voicebox.profiles.length+' voices / '+st.voicebox.bindings_count+' binds':'OFFLINE'}</span>` +
-    `<span class="pill ${st.xai_key_set?'ok':'warn'}">Celtic XAI: ${st.xai_key_set?'SET':'UNSET'}</span>` +
-    `<span class="pill">Engine: ${esc(models)}</span>` +
-    `<span class="pill ok">Skills: ${st.catalog.skills_count} · Twins Tools: ${st.catalog.twins_tools_count}</span>`;
-
-  const vbMap = {};
-  (st.voicebox.profiles||[]).forEach(p => vbMap[(p.name||'').trim().toLowerCase()] = p);
-  document.getElementById('agentGrid').innerHTML = Object.entries(st.agents).map(([k, a]) => {
-    const vp = vbMap[k] || vbMap[(a.voicebox_client_id||'').trim().toLowerCase()];
-    return `<div class="card"><h2><span>${esc(a.display_name)}</span><span class="pill ${vp?'ok':'warn'}">${vp?'BOUND':'UNBOUND'}</span></h2>` +
-      `<div class="role">${esc(a.role)}</div><div class="uuid">${vp?esc(vp.id):'missing'}</div>` +
-      `<button onclick="speakTest('${esc(k)}','${esc(a.display_name)}')">Speak Live</button></div>`;
-  }).join('');
-
-  document.getElementById('skillsCnt').textContent = st.catalog.skills_count;
-  document.getElementById('skillsList').innerHTML = st.catalog.skills.map(s =>
-    `<div class="card" style="padding:10px"><h2><span>${esc(s.id)}</span><span class="pill">${esc(s.owner)}</span></h2><div class="role" style="margin:0">${esc(s.summary)}</div></div>`
-  ).join('');
-  document.getElementById('twinsCnt').textContent = st.catalog.twins_tools_count;
-  document.getElementById('twinsList').innerHTML = st.catalog.twins_tools.map(t => `<span class="chip">${esc(t)}.py</span>`).join('');
-}
-
-function renderReviewChain(res) {
-  const board = document.getElementById('reviewChainBoard');
-  const badge = document.getElementById('gateBadge');
-  if (!Array.isArray(res.review_chain)) { board.innerHTML = ''; badge.textContent = res.mode || 'Done'; badge.className = 'pill ok'; return; }
-  const ok = Boolean(res.gatekeeper_approved);
-  badge.textContent = ok ? 'ARA APPROVED' : 'ARA HOLD';
-  badge.className = ok ? 'pill ok' : 'pill err';
-  board.innerHTML = res.review_chain.map((step, i) =>
-    `<div class="chain-step ${step.passed ? 'pass' : 'hold'}">` +
-    `<div><b>${i+1}. ${esc(step.label)}</b> <span class="pill ${step.passed?'ok':'err'}">${esc(step.status)}</span></div>` +
-    `<div class="role" style="margin:5px 0 0">${esc(step.reason)}</div>` +
-    `</div>`
-  ).join('');
-}
-
+// =========================================================================
+// Composer Runner (Squad Chain / Direct / Headcount / Playwright / Selenium)
+// =========================================================================
 async function runHeadcount() {
-  switchTab('squad');
+  switchView('mission');
   const r = await (await fetch('/api/headcount', { method: 'POST' })).json();
-  document.getElementById('voiceOut').textContent = fmt(r);
+  addFeedCard('Roll Call / Headcount', 'ok',
+    (r.voice_events || []).map(e => `<div class="muted"><b>${esc(e.display_name)}:</b> ${esc(e.text)}</div>`).join(''),
+    '5 VOICES');
   if (r.ok && document.getElementById('speakBack').checked) enqueueSpeechEvents(r.voice_events);
 }
 
-async function runSmartCommand() {
-  syncUrlsFromTask(true);
+async function runComposer() {
+  syncUrlsFromComposer(true);
+  const mode = document.getElementById('composerMode').value;
   const task = document.getElementById('swarmTask').value.trim();
-  const urls = getAttachedUrls();
+  const urls = [...attachedUrlsList];
+
+  if (mode === 'playwright' || mode === 'selenium') {
+    const targetUrl = urls[0] || extractUrlsFromText(task)[0] || document.getElementById('autoUrl').value;
+    switchView('mission');
+    addFeedCard(`You (${mode})`, 'user', `<div>${esc(targetUrl)}</div>`);
+    const card = addFeedCard(`Running ${mode}...`, '', '<div class="muted">Launching real browser &amp; capturing screenshot...</div>', 'RUNNING');
+    const res = await (await fetch('/api/browser/action', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ engine: mode, action: 'screenshot', url: targetUrl, headless: true }),
+    })).json();
+    if (res.ok) {
+      card.className = 'msg ok';
+      card.innerHTML = `<div class="msg-head"><span>${esc(mode)} · ${esc(res.title || res.url)}</span><span class="pill ok"><span class="dot"></span>${res.ms}ms</span></div>` +
+        `<div class="mono">${esc(res.url)}</div>` +
+        `<div class="muted" style="margin-top:4px">${esc((res.text_preview || '').slice(0, 320))}</div>` +
+        `<img class="shot-img" src="${esc(res.screenshot_url)}?t=${Date.now()}" />`;
+    } else {
+      card.className = 'msg hold';
+      card.innerHTML = `<div class="msg-head"><span>${esc(mode)} Error</span><span class="pill err"><span class="dot"></span>FAILED</span></div><pre>${esc(res.error)}</pre>`;
+    }
+    return;
+  }
+
+  if (!task) return;
+  switchView('mission');
+  addFeedCard('You', 'user', `<div>${esc(task)}</div>`);
   const use_live_celtic = document.getElementById('swarmCeltic').checked;
   const sandbox_code = document.getElementById('sbCode').value;
-  switchTab('swarm');
-  document.getElementById('swarmOut').textContent = 'Routing command through squad orchestrator...';
+  const card = addFeedCard('Squad Orchestrator', '', '<div class="muted">Running Track A (Atom &#8594; Evening &#8594; Ara) || Track B (Leo &#8594; Celtic &#8594; Ara)...</div>', 'RUNNING');
+
   const res = await (await fetch('/api/command', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ task, urls, use_live_celtic, sandbox_code }),
   })).json();
-  document.getElementById('swarmOut').textContent = fmt(res);
+
+  if (!res.ok) {
+    card.className = 'msg hold';
+    card.innerHTML = `<div class="msg-head"><span>Error</span><span class="pill err"><span class="dot"></span>FAIL</span></div><pre>${esc(fmt(res))}</pre>`;
+    return;
+  }
   if (res.mode === 'headcount') {
-    document.getElementById('gateBadge').textContent = 'HEADCOUNT';
-    document.getElementById('gateBadge').className = 'pill ok';
+    card.className = 'msg ok';
+    card.innerHTML = `<div class="msg-head"><span>Headcount</span><span class="pill ok"><span class="dot"></span>5 VOICES</span></div>` +
+      res.voice_events.map(e => `<div class="muted"><b>${esc(e.display_name)}:</b> ${esc(e.text)}</div>`).join('');
   } else if (res.mode === 'direct') {
-    document.getElementById('gateBadge').textContent = `DIRECT: ${(res.display_name || res.agent || '').toUpperCase()}`;
-    document.getElementById('gateBadge').className = 'pill ok';
+    card.className = 'msg ok';
+    card.innerHTML = `<div class="msg-head"><span>${esc(res.display_name)}</span><span class="pill ok"><span class="dot"></span>${esc(res.source)}</span></div>` +
+      `<div>${esc(res.reply)}</div>`;
   } else {
-    renderReviewChain(res);
-    renderFetchedPages(res.fetched_pages);
+    const ok = Boolean(res.gatekeeper_approved);
+    card.className = 'msg ' + (ok ? 'ok' : 'hold');
+    const chainHtml = (res.review_chain || []).map((s, i) =>
+      `<div class="chain-step ${s.passed?'pass':'hold'}">` +
+      `<div><b>${i+1}. ${esc(s.label)}</b> <span class="pill ${s.passed?'ok':'err'}">${esc(s.status)}</span></div>` +
+      `<div class="muted" style="margin-top:4px">${esc(s.reason)}</div></div>`
+    ).join('');
+    card.innerHTML = `<div class="msg-head"><span>Ara Gatekeeper · ${res.total_ms}ms · conv ${esc((res.conversation_id||'').slice(0,10))}</span>` +
+      `<span class="pill ${ok?'ok':'err'}"><span class="dot"></span>${ok?'APPROVED':'HOLD'}</span></div>` +
+      `<div class="chain-grid">${chainHtml}</div>` +
+      `<div class="muted" style="margin-top:7px">${esc(res.spoken_summary || '')}</div>`;
   }
-  if (res.ok && document.getElementById('speakBack').checked) {
-    enqueueSpeechEvents(res.voice_events || []);
-  }
+  document.getElementById('swarmTask').value = '';
+  if (document.getElementById('speakBack').checked) enqueueSpeechEvents(res.voice_events || []);
 }
 
-function renderFetchedPages(pages) {
-  const pagesEl = document.getElementById('swarmPages');
-  if (!Array.isArray(pages) || !pages.length) { pagesEl.innerHTML = ''; return; }
-  pagesEl.innerHTML = pages.map(p =>
-    `<div class="card" style="padding:10px"><h2><span>${esc(p.title || p.url)}</span><span class="pill ${p.ok?'ok':'err'}">${p.ok?'HTTP '+p.status:'ERR'}</span></h2>` +
-    `<div class="uuid">${esc(p.url)}</div>` +
-    `<div class="role" style="margin-bottom:8px">${esc((p.text_preview || p.error || '').slice(0,220))}</div>` +
-    `<button data-url="${esc(p.url)}" onclick="openInBrowserTab(this.dataset.url)">Open in Side Browser</button></div>`
-  ).join('');
-}
-
-async function runSwarm() {
-  switchTab('swarm');
-  syncUrlsFromTask(true);
-  const out = document.getElementById('swarmOut');
-  document.getElementById('swarmPages').innerHTML = '';
-  document.getElementById('reviewChainBoard').innerHTML = '';
-  document.getElementById('gateBadge').textContent = 'Running...';
-  document.getElementById('gateBadge').className = 'pill warn';
-  out.textContent = 'Running parallel lanes: [Atom -> Evening -> Ara] || [Leo -> Celtic -> Ara]...';
-  const task = document.getElementById('swarmTask').value.trim();
-  const urls = getAttachedUrls();
-  const use_live_celtic = document.getElementById('swarmCeltic').checked;
-  const sandbox_code = document.getElementById('sbCode').value;
-  const res = await (await fetch('/api/swarm', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ task, urls, use_live_celtic, sandbox_code }),
+// =========================================================================
+// Browser Automation Panel (Playwright / Selenium / Fetch)
+// =========================================================================
+async function runBrowserAuto() {
+  const engine = document.getElementById('autoEngine').value;
+  const action = document.getElementById('autoAction').value;
+  const url = document.getElementById('autoUrl').value.trim();
+  const selector = document.getElementById('autoSelector').value.trim();
+  const text = document.getElementById('autoText').value;
+  const headless = document.getElementById('autoHeadless').checked;
+  document.getElementById('autoOut').textContent = `Running ${engine} (${action}) on ${url}...`;
+  document.getElementById('autoShotWrap').innerHTML = '';
+  document.getElementById('autoLinks').innerHTML = '';
+  const r = await (await fetch('/api/browser/action', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ engine, action, url, selector, text, script: text, headless }),
   })).json();
-  out.textContent = fmt(res);
-  renderReviewChain(res);
-  renderFetchedPages(res.fetched_pages);
-  if (res.ok && document.getElementById('speakBack').checked) {
-    enqueueSpeechEvents(res.voice_events || []);
+  document.getElementById('autoOut').textContent = fmt(r);
+  if (r.ok && r.screenshot_url) {
+    document.getElementById('autoShotWrap').innerHTML = `<img class="shot-img" src="${esc(r.screenshot_url)}?t=${Date.now()}" />`;
+  }
+  if (Array.isArray(r.links) && r.links.length) {
+    document.getElementById('autoLinks').innerHTML = r.links.slice(0, 12).map(l =>
+      `<span class="chip"><a href="#" onclick="openInSideBrowser('${esc(l.href)}');return false;">${esc(l.text || l.href.slice(0,36))}</a></span>`
+    ).join('');
   }
 }
+async function fetchPreviewOnly() {
+  const url = document.getElementById('autoUrl').value.trim();
+  document.getElementById('autoOut').textContent = fmt(await (await fetch('/api/browser/fetch', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+  })).json());
+}
 
+// =========================================================================
+// Sandbox, Quantum, Meko, Status
+// =========================================================================
 async function runSandbox() {
   const code = document.getElementById('sbCode').value;
   document.getElementById('sbOut').textContent = fmt(await (await fetch('/api/sandbox/python', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({code}) })).json());
@@ -662,16 +734,6 @@ async function runQuantum() {
     out.textContent = fmt(await (await fetch('/api/sandbox/quantum', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({gates}) })).json());
   } catch (e) { out.textContent = 'JSON error: ' + e; }
 }
-async function fetchPage() {
-  const url = document.getElementById('browserUrl').value.trim();
-  document.getElementById('browserOut').textContent = 'Fetching preview...';
-  document.getElementById('browserOut').textContent = fmt(await (await fetch('/api/browser/fetch', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url}) })).json());
-}
-function loadIframe() {
-  const url = document.getElementById('browserUrl').value.trim();
-  if (desktop && desktop.navigateSideBrowser) desktop.navigateSideBrowser(url).catch(()=>{});
-  document.getElementById('browserFrame').src = url;
-}
 async function searchMeko() {
   const query = document.getElementById('searchQ').value.trim();
   document.getElementById('mekoOut').textContent = fmt(await (await fetch('/api/meko/search', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query}) })).json());
@@ -680,9 +742,7 @@ async function addMem() {
   const text = document.getElementById('memText').value.trim();
   document.getElementById('mekoOut').textContent = fmt(await (await fetch('/api/meko/add', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({agent:'Daniel', text}) })).json());
 }
-async function mekoSelfLearning() {
-  document.getElementById('mekoOut').textContent = fmt(await (await fetch('/api/meko/selflearning')).json());
-}
+async function mekoSelfLearning() { document.getElementById('mekoOut').textContent = fmt(await (await fetch('/api/meko/selflearning')).json()); }
 let mekoToolsCache = [];
 async function loadMekoToolDropdown() {
   const sel = document.getElementById('mekoToolSelect');
@@ -690,41 +750,64 @@ async function loadMekoToolDropdown() {
     const r = await (await fetch('/api/meko/tools')).json();
     const list = ((r.tools && r.tools.tools) ? r.tools.tools : []).slice().sort((a,b) => (a.name||'').localeCompare(b.name||''));
     mekoToolsCache = list;
-    sel.innerHTML = list.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('') || '<option value="">No tools found</option>';
+    sel.innerHTML = list.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join('') || '<option value="">No tools</option>';
     if (list.some(t => t.name === 'datapack_describe')) sel.value = 'datapack_describe';
     onMekoToolPick();
-  } catch (e) { sel.innerHTML = `<option value="">Error loading tools</option>`; }
+  } catch (e) { sel.innerHTML = '<option value="">Error loading tools</option>'; }
 }
 function onMekoToolPick() {
-  const name = document.getElementById('mekoToolSelect').value;
-  const spec = mekoToolsCache.find(t => t.name === name);
-  const descEl = document.getElementById('mekoToolDesc');
-  const argsEl = document.getElementById('mekoToolArgs');
-  if (!spec) { descEl.textContent = ''; return; }
-  const schema = spec.inputSchema || {};
-  const req = schema.required || [];
-  const props = Object.keys(schema.properties || {});
-  descEl.textContent = `${(spec.description || '').slice(0, 180)}${req.length ? ' | Required: ' + req.join(', ') : ''}${props.length ? ' | Optional: ' + props.filter(p => !req.includes(p)).slice(0, 6).join(', ') : ''}`;
-  const template = {};
-  req.forEach(k => { template[k] = ''; });
-  argsEl.value = JSON.stringify(template, null, 2);
+  const spec = mekoToolsCache.find(t => t.name === document.getElementById('mekoToolSelect').value);
+  if (!spec) return;
+  const req = (spec.inputSchema || {}).required || [];
+  document.getElementById('mekoToolDesc').textContent = (spec.description || '').slice(0, 180) + (req.length ? ' | Required: ' + req.join(', ') : '');
+  const tmpl = {}; req.forEach(k => tmpl[k] = '');
+  document.getElementById('mekoToolArgs').value = JSON.stringify(tmpl, null, 2);
 }
 async function runSelectedMekoTool() {
-  const out = document.getElementById('mekoOut');
   const tool = document.getElementById('mekoToolSelect').value;
-  if (!tool) { out.textContent = 'Pick a Meko tool first.'; return; }
-  if (/(delete|revoke|unshare)/i.test(tool) && !confirm(`Run ${tool} against live Meko?`)) return;
+  if (!tool) return;
+  if (/(delete|revoke|unshare)/i.test(tool) && !confirm(`Run ${tool} on live Meko?`)) return;
   let args = {};
   try { args = JSON.parse(document.getElementById('mekoToolArgs').value || '{}'); }
-  catch (e) { out.textContent = 'Arguments JSON error: ' + e; return; }
-  out.textContent = `Running ${tool} on live Meko...`;
-  const r = await (await fetch('/api/meko/call', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tool, args}) })).json();
-  out.textContent = fmt(r);
+  catch (e) { document.getElementById('mekoOut').textContent = 'JSON error: ' + e; return; }
+  document.getElementById('mekoOut').textContent = `Running ${tool}...`;
+  document.getElementById('mekoOut').textContent = fmt(await (await fetch('/api/meko/call', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tool, args}) })).json());
 }
 async function listMekoTools() {
   const r = await (await fetch('/api/meko/tools')).json();
   const names = (r.tools && r.tools.tools) ? r.tools.tools.map(t => t.name) : r;
   document.getElementById('mekoOut').textContent = fmt(Array.isArray(names) ? {count: names.length, tools: names} : names);
+}
+
+async function refreshStatus() {
+  const st = await (await fetch('/api/status')).json();
+  const beSt = st.browser_engines || { playwright: {}, selenium: {} };
+  document.getElementById('statusPills').innerHTML =
+    `<span class="pill ${st.meko.configured?'ok':'warn'}"><span class="dot"></span>Meko</span>` +
+    `<span class="pill ${st.voicebox.up?'ok':'err'}"><span class="dot"></span>Voicebox ${st.voicebox.up?st.voicebox.profiles.length+'×':'OFF'}</span>` +
+    `<span class="pill ${st.xai_key_set?'ok':'warn'}"><span class="dot"></span>Celtic</span>` +
+    `<span class="pill ${beSt.playwright.installed?'ok':'warn'}"><span class="dot"></span>Playwright</span>` +
+    `<span class="pill ${beSt.selenium.installed?'ok':'warn'}"><span class="dot"></span>Selenium</span>`;
+
+  document.getElementById('browserEngineBadges').innerHTML =
+    `<span class="pill ${beSt.playwright.installed?'ok':'err'}"><span class="dot"></span>Playwright ${esc(beSt.playwright.version||'missing')}</span>` +
+    `<span class="pill ${beSt.selenium.installed?'ok':'err'}"><span class="dot"></span>Selenium ${esc(beSt.selenium.version||'missing')}</span>`;
+
+  const vbMap = {};
+  (st.voicebox.profiles||[]).forEach(p => vbMap[(p.name||'').trim().toLowerCase()] = p);
+  document.getElementById('agentGrid').innerHTML = Object.entries(st.agents).map(([k, a]) => {
+    const vp = vbMap[k] || vbMap[(a.voicebox_client_id||'').trim().toLowerCase()];
+    return `<div class="card"><h2><span>${esc(a.display_name)}</span><span class="pill ${vp?'ok':'warn'}">${vp?'BOUND':'UNBOUND'}</span></h2>` +
+      `<div class="muted">${esc(a.role)}</div><div class="mono" style="margin:6px 0">${vp?esc(vp.id):'missing'}</div>` +
+      `<button onclick="speakTest('${esc(k)}','${esc(a.display_name)}')">Speak Live</button></div>`;
+  }).join('');
+
+  document.getElementById('skillsCnt').textContent = st.catalog.skills_count;
+  document.getElementById('skillsList').innerHTML = st.catalog.skills.map(s =>
+    `<div class="card" style="padding:9px"><h2><span>${esc(s.id)}</span><span class="pill">${esc(s.owner)}</span></h2><div class="muted">${esc(s.summary)}</div></div>`
+  ).join('');
+  document.getElementById('twinsCnt').textContent = st.catalog.twins_tools_count;
+  document.getElementById('twinsList').innerHTML = st.catalog.twins_tools.map(t => `<span class="chip">${esc(t)}.py</span>`).join('');
 }
 
 refreshStatus();
@@ -764,10 +847,22 @@ class Handler(BaseHTTPRequestHandler):
                 "meko": meko_status(),
                 "voicebox": vb.status(),
                 "xai_key_set": bool(os.environ.get("XAI_API_KEY", "").strip()),
+                "browser_engines": be.engine_status(),
                 "agents": AGENTS_CFG["agents"],
                 "review_chain": AGENTS_CFG.get("review_chain", {}),
                 "catalog": load_catalog(),
             })
+            return
+        if path == "/api/browser/engines":
+            self._json({"ok": True, **be.engine_status()})
+            return
+        if path.startswith("/api/browser/screenshot/"):
+            fname = path.rsplit("/", 1)[-1]
+            try:
+                p = be.resolve_screenshot_path(fname)
+                self._send(200, p.read_bytes(), "image/png")
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 404)
             return
         if path == "/api/headcount":
             self._json({"ok": True, "mode": "headcount", "voice_events": build_headcount()})
@@ -861,14 +956,25 @@ class Handler(BaseHTTPRequestHandler):
                     urls=raw_urls,
                 ))
                 return
+            if self.path == "/api/browser/action":
+                self._json(be.run_browser_action(
+                    str(body.get("engine") or "playwright"),
+                    str(body.get("action") or "screenshot"),
+                    str(body.get("url") or ""),
+                    selector=str(body.get("selector") or ""),
+                    text=str(body.get("text") or ""),
+                    script=str(body.get("script") or ""),
+                    headless=bool(body.get("headless", True)),
+                ))
+                return
+            if self.path == "/api/browser/fetch":
+                self._json(safe_fetch_preview(str(body.get("url") or "")))
+                return
             if self.path == "/api/sandbox/python":
                 self._json(run_python_sandbox(str(body.get("code") or "")))
                 return
             if self.path == "/api/sandbox/quantum":
                 self._json(simulate_2qubit_circuit(body.get("gates")))
-                return
-            if self.path == "/api/browser/fetch":
-                self._json(safe_fetch_preview(str(body.get("url") or "")))
                 return
             if self.path == "/api/meko/search":
                 self._json({"ok": True, **MekoContextClient(datapack=AGENTS_CFG["meko_datapack"]).search(str(body.get("query") or ""), top_k=5)})
@@ -887,7 +993,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Triad + Leo + Celtic Studio Workbench v2.1 running at http://127.0.0.1:{PORT}")
+    print(f"Triad Studio v3.0 running at http://127.0.0.1:{PORT}")
     srv.serve_forever()
     return 0
 

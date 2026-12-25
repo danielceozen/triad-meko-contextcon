@@ -34,7 +34,7 @@
   },
   "browser": {
     "side_pane": true,
-    "side_ratio": 0.36,
+    "side_ratio": 0.40,
     "default_url": "https://mekodata.ai/",
     "auto_attach_urls": true
   }

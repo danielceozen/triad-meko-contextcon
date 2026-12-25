@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 42px; display: flex; align-items: center; gap: 5px;
+    padding: 0 8px; background: #161b22; border-bottom: 1px solid #30363d;
+    border-left: 1px solid #30363d; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    color: #e6edf3; overflow: hidden; user-select: none;
+  }
+  button {
+    height: 28px; min-width: 28px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid #30363d; background: #21262d; color: #c9d1d9;
+    font-size: 12px; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { border-color: #58a6ff; color: #fff; }
+  button.accent { background: #1f6feb; border-color: #388bfd; color: #fff; font-weight: 600; }
+  input {
+    flex: 1; height: 28px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid #30363d; background: #0d1117; color: #e6edf3;
+    font-size: 12px; outline: none;
+  }
+  input:focus { border-color: #388bfd; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #3fb950; flex-shrink: 0; }
+</style>
+</head>
+<body>
+  <span class="dot" title="Live Side Browser"></span>
+  <button title="Back" onclick="window.sideBar.back()">&#8592;</button>
+  <button title="Forward" onclick="window.sideBar.forward()">&#8594;</button>
+  <button title="Reload" onclick="window.sideBar.reload()">&#8635;</button>
+  <input id="url" placeholder="https://..." value="https://mekodata.ai/" />
+  <button class="accent" title="Attach URL to Agent Task" onclick="window.sideBar.attach()">Attach</button>
+  <button title="Capture Screenshot into Mission Feed" onclick="window.sideBar.capture()">Shot</button>
+  <button title="Toggle Side Browser DevTools" onclick="window.sideBar.devtools()">Dev</button>
+  <button title="Hide Side Browser" onclick="window.sideBar.hide()">&#10005;</button>
+<script>
+  const u = document.getElementById('url');
+  u.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && u.value.trim()) window.sideBar.nav(u.value.trim());
+  });
+  window.sideBar.onUrlChanged((next) => { if (next && next !== 'about:blank') u.value = next; });
+</script>
+</body>
+</html>
