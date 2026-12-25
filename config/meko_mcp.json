@@ -22,6 +22,18 @@
       "headers": {
         "X-Voicebox-Client-Id": "Ara"
       }
+    },
+    "voicebox-leo": {
+      "url": "http://127.0.0.1:17493/mcp",
+      "headers": {
+        "X-Voicebox-Client-Id": "Leo"
+      }
+    },
+    "voicebox-celtic": {
+      "url": "http://127.0.0.1:17493/mcp",
+      "headers": {
+        "X-Voicebox-Client-Id": "Celtic"
+      }
     }
   }
 }

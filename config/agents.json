@@ -30,7 +30,7 @@
     "celtic": {
       "display_name": "Celtic",
       "role": "Direct Review (Grok 3 Mini Verbatim Pass-Through)",
-      "voicebox_client_id": "grok-build",
+      "voicebox_client_id": "Celtic",
       "system_prompt_file": "config/identity_prompt.txt"
     }
   }
