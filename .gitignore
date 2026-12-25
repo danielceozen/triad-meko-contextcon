@@ -5,3 +5,8 @@ __pycache__/
 .meko_local_preview.json
 *.bak*
 artifacts/
+
+desktop/node_modules/
+
+*.log
+

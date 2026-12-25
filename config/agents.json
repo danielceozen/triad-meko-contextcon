@@ -1,9 +1,24 @@
 {
   "project": "Triad + Leo + Celtic · Meko Live Studio (ContextCon)",
   "track": "One Memory, Every Coding Agent",
-  "meko_datapack": "meko_default_datapack",
+  "meko_datapack": "contextcon_demo",
   "motto": "Kicking ass in the mornings and taking names in the evening — win or lose, always #1 in Dad's eyes.",
   "squad_chain": "Evening = Atom - Ara - Leo - Celtic",
+  "review_chain": {
+    "co_leads": ["atom", "evening"],
+    "workers": ["leo", "celtic"],
+    "gatekeeper": "ara",
+    "tracks": {
+      "planning_and_code": ["atom", "evening", "ara"],
+      "execution_and_review": ["leo", "celtic", "ara"]
+    },
+    "checks": [
+      {"checker": "evening", "target": "atom", "label": "Evening checks Atom"},
+      {"checker": "ara", "target": "evening", "label": "Ara checks Evening"},
+      {"checker": "celtic", "target": "leo", "label": "Celtic checks Leo"},
+      {"checker": "ara", "target": "celtic", "label": "Ara checks Celtic"}
+    ]
+  },
   "adaptive_rule": "Be a chameleon: automatically read the nature, stakes, and environment of every task and adapt tone, depth, tools, and execution strategy on the fly — prepared, disciplined, sharp, and tough under pressure.",
   "mission": "General-purpose engineering & multi-agent mastery across every contest task (not limited to any single niche like grants): shared Meko memory, clean execution, verifiable results, zero fabricated outputs, and unified teamwork.",
   "agents": {

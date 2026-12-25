@@ -70,6 +70,8 @@ def generate_speech(
     base_url: str = VOICEBOX_URL,
     wait: bool = False,
     timeout_s: float = 120.0,
+    retries: int = 2,
+    backoff_s: float = 0.7,
 ) -> Dict[str, Any]:
     pid, exact_name = resolve_profile(agent_name, client_id=client_id, base_url=base_url)
     cid = client_id or exact_name.strip()
@@ -80,23 +82,45 @@ def generate_speech(
         "language": "en",
         "engine": engine,
     }
-    req = urllib.request.Request(
-        f"{base_url}/generate",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "X-Voicebox-Client-Id": cid},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    last_err = ""
+    data: Dict[str, Any] = {}
+    for attempt in range(1, max(1, retries + 1) + 1):
+        try:
+            req = urllib.request.Request(
+                f"{base_url}/generate",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-Voicebox-Client-Id": cid},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            last_err = ""
+            break
+        except Exception as e:
+            last_err = str(e)[:220]
+            if attempt < max(1, retries + 1):
+                time.sleep(backoff_s * attempt)
+    if last_err:
+        return {
+            "ok": False,
+            "agent": agent_name,
+            "profile": exact_name,
+            "profile_id": pid,
+            "engine": engine,
+            "status": "failed",
+            "error": f"Voicebox /generate failed after {max(1, retries + 1)} attempt(s): {last_err}",
+        }
     gid = str(data.get("id") or "")
     st = str(data.get("status") or "generating")
     duration = None
+    gen_error = None
     if wait and gid:
         t0 = time.time()
         while time.time() - t0 < timeout_s:
             row = json.loads(urllib.request.urlopen(f"{base_url}/history/{gid}", timeout=5).read().decode("utf-8"))
             st = str(row.get("status") or st).lower()
             duration = row.get("duration")
+            gen_error = row.get("error")
             if st in ("completed", "complete", "done", "ready", "failed", "error"):
                 break
             time.sleep(0.5)
@@ -105,11 +129,54 @@ def generate_speech(
         "agent": agent_name,
         "profile": exact_name,
         "profile_id": pid,
+        "engine": engine,
         "generation_id": gid,
         "status": st,
         "duration": duration,
+        "error": gen_error,
         "audio_url": f"/api/voicebox/audio/{gid}" if gid else None,
     }
+
+
+def transcribe_audio(
+    audio_bytes: bytes,
+    filename: str = "speech.webm",
+    content_type: str = "audio/webm",
+    *,
+    language: str = "en",
+    model: str = "base",
+    base_url: str = VOICEBOX_URL,
+    timeout_s: float = 90.0,
+) -> Dict[str, Any]:
+    """Send recorded audio bytes to Voicebox local /transcribe (Whisper)."""
+    if not audio_bytes:
+        raise ValueError("Empty audio recording.")
+    boundary = f"----TriadVB{int(time.time() * 1000)}"
+    parts: list[bytes] = []
+    for k, v in (("language", language), ("model", model)):
+        if v:
+            parts.append(
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8")
+            )
+    parts.append(
+        (
+            f"--{boundary}\r\n"
+            f"Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode("utf-8")
+        + audio_bytes
+        + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    )
+    body = b"".join(parts)
+    req = urllib.request.Request(
+        f"{base_url}/transcribe",
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return {"ok": True, "text": str(data.get("text") or "").strip(), "raw": data}
 
 
 def fetch_audio_bytes(gen_id: str, base_url: str = VOICEBOX_URL) -> Tuple[bytes, str]:

@@ -1,0 +1,13 @@
+{
+  "name": "triad-studio-workbench-desktop",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Desktop wrapper for Triad + Leo + Celtic Studio Workbench with docked side browser and local Whisper mic support",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  }
+}

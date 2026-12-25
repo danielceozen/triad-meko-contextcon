@@ -193,6 +193,11 @@ class MekoContextClient:
 
     def ensure_context(self, title: str = "Triad + Leo + Celtic Live Run") -> tuple[Optional[str], str]:
         """Create traced conversation first, then resolve live datapack_id UUID."""
+        if self.allow_offline_test_store:
+            self.datapack_id = self.datapack_id or "unit-test-dp"
+            self.conversation_id = self.conversation_id or "unit-test-conv"
+            self.last_backend = "unit_test_store"
+            return self.datapack_id, self.conversation_id
         self.ensure_initialized()
         if not self.conversation_id:
             args: Dict[str, Any] = {"title": title, "agent_id": "triad-orchestrator"}
@@ -203,20 +208,66 @@ class MekoContextClient:
             if not self.conversation_id:
                 raise RuntimeError(f"Meko conversation_create did not return an id: {str(conv_res)[:300]}")
         if not self.datapack_id:
-            dp_res = self._mcp_call("datapack_list", {"conversation_id": self.conversation_id, "limit": 25})
+            dp_res = self._mcp_call("datapack_list", {"conversation_id": self.conversation_id, "limit": 100})
             items = dp_res.get("datapacks") or dp_res.get("items") or (dp_res if isinstance(dp_res, list) else []) if isinstance(dp_res, dict) else (dp_res if isinstance(dp_res, list) else [])
             for item in items:
-                if isinstance(item, dict) and str(item.get("name") or "") == self.datapack:
-                    self.datapack_id = str(item.get("id") or item.get("datapack_id") or "")
-                    break
-            if not self.datapack_id and items and isinstance(items[0], dict):
-                self.datapack_id = str(items[0].get("id") or items[0].get("datapack_id") or "")
+                if isinstance(item, dict):
+                    item_name = str(item.get("datapack_name") or item.get("name") or "").strip()
+                    if item_name == self.datapack:
+                        self.datapack_id = str(item.get("datapack_id") or item.get("id") or "")
+                        break
+            if not self.datapack_id:
+                available = [
+                    str(item.get("datapack_name") or item.get("name") or "")
+                    for item in items
+                    if isinstance(item, dict)
+                ]
+                raise RuntimeError(
+                    f"Meko datapack {self.datapack!r} not found. Available datapacks: {available}. "
+                    "Refusing to fall back to a different datapack."
+                )
         return self.datapack_id, self.conversation_id
 
     def list_tools(self) -> Any:
         self.ensure_initialized()
         self._req_id += 1
         return self._raw_post({"jsonrpc": "2.0", "id": self._req_id, "method": "tools/list", "params": {}})
+
+    def call_tool(self, tool_name: str, arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Call any live Meko MCP tool by name with auto-populated context IDs and basic secret scrubbing."""
+        name = str(tool_name or "").strip()
+        if not name:
+            raise ValueError("Tool name is required.")
+        if self.allow_offline_test_store:
+            raise RuntimeError("call_tool requires a live Meko MCP connection.")
+        listing = self.list_tools()
+        tools = listing.get("tools", []) if isinstance(listing, dict) else []
+        spec = next((t for t in tools if isinstance(t, dict) and t.get("name") == name), None)
+        if not spec:
+            raise ValueError(f"Unknown Meko MCP tool: {name!r}")
+        props = (spec.get("inputSchema") or {}).get("properties") or {}
+        args: Dict[str, Any] = dict(arguments or {})
+        if "conversation_id" in props and not args.get("conversation_id"):
+            dp_id, conv_id = self.ensure_context(f"UI Tool: {name}")
+            args["conversation_id"] = conv_id
+            if "datapack_id" in props and not args.get("datapack_id") and dp_id:
+                args["datapack_id"] = dp_id
+        elif "datapack_id" in props and not args.get("datapack_id"):
+            dp_id, _ = self.ensure_context(f"UI Tool: {name}")
+            if dp_id:
+                args["datapack_id"] = dp_id
+        for key in ("text", "query", "content", "description", "note"):
+            if key in args and isinstance(args[key], str):
+                args[key] = scrub_secrets(args[key])
+        res = self._mcp_call(name, args)
+        return {
+            "backend": self.last_backend,
+            "tool": name,
+            "datapack": self.datapack,
+            "datapack_id": self.datapack_id,
+            "conversation_id": self.conversation_id,
+            "result": res,
+        }
 
     # ---- Isolated test store (ONLY enabled when allow_offline_test_store=True in unit tests) ----
     def _empty_state(self) -> Dict[str, Any]:

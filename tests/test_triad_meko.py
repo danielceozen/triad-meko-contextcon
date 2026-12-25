@@ -15,10 +15,12 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from atoms_swarm import extract_urls, run_swarm, safe_fetch_preview
 from engine.providers import chat_completion
 from meko_context import MekoContextClient, scrub_secrets
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
 from skills_registry import load_catalog
+from swarm_orchestrator import build_headcount, handle_direct_command, parse_command
 from voicebox_bridge import normalize_wav_exact_30s
 
 
@@ -40,6 +42,31 @@ class TestTriadMekoV2(unittest.TestCase):
         live = MekoContextClient(datapack="test-pack", mcp_url="https://mcp.mekodata.ai/mcp", api_key="")
         with self.assertRaises(RuntimeError):
             live.add_memory("Atom", "should fail loudly without MEKO_API_KEY")
+
+    def test_ensure_context_matches_datapack_name_and_refuses_fallback(self) -> None:
+        live = MekoContextClient(datapack="contextcon_demo", mcp_url="https://mcp.mekodata.ai/mcp", api_key="fake-test-key")
+        live._initialized = True
+
+        def fake_call(tool: str, args: dict) -> object:
+            if tool == "conversation_create":
+                return {"conversation_id": "conv-123"}
+            if tool == "datapack_list":
+                return [
+                    {"datapack_id": "dp-private", "datapack_name": "meko_default_datapack"},
+                    {"datapack_id": "dp-demo", "datapack_name": "contextcon_demo"},
+                ]
+            raise AssertionError(f"Unexpected tool: {tool}")
+
+        live._mcp_call = fake_call  # type: ignore[method-assign]
+        dp_id, conv_id = live.ensure_context("test")
+        self.assertEqual(dp_id, "dp-demo")
+        self.assertEqual(conv_id, "conv-123")
+
+        missing = MekoContextClient(datapack="nonexistent_pack", mcp_url="https://mcp.mekodata.ai/mcp", api_key="fake-test-key")
+        missing._initialized = True
+        missing._mcp_call = fake_call  # type: ignore[method-assign]
+        with self.assertRaises(RuntimeError):
+            missing.ensure_context("test")
 
     def test_cross_session_recall_and_self_learning_loop(self) -> None:
         m1 = self.meko.add_memory("Atom", "Use profile_id UUID for Voicebox MCP bindings.", tags=["voicebox"])
@@ -104,6 +131,106 @@ class TestTriadMekoV2(unittest.TestCase):
         cat = load_catalog()
         self.assertGreaterEqual(cat["twins_tools_count"], 42)
         self.assertGreaterEqual(cat["skills_count"], 10)
+
+    def test_extract_urls_and_safe_fetch_blocks_local_hosts(self) -> None:
+        urls = extract_urls(
+            "Check https://mekodata.ai/, and also https://github.com/danielceozen/triad-meko-contextcon. Ignore ftp://bad.",
+            extra_urls=["https://mekodata.ai/", "javascript:alert(1)"],
+        )
+        self.assertEqual(urls, ["https://mekodata.ai/", "https://github.com/danielceozen/triad-meko-contextcon"])
+        for bad in ("file:///C:/Windows/win.ini", "http://169.254.169.254/latest/meta-data/", "http://127.0.0.1:17493/health"):
+            with self.assertRaises(ValueError):
+                safe_fetch_preview(bad)
+
+    def test_call_tool_validates_name_and_autofills_context(self) -> None:
+        live = MekoContextClient(datapack="contextcon_demo", mcp_url="https://mcp.mekodata.ai/mcp", api_key="fake-test-key")
+        live._initialized = True
+        captured: dict = {}
+
+        live.list_tools = lambda: {  # type: ignore[method-assign]
+            "tools": [
+                {
+                    "name": "datapack_describe",
+                    "inputSchema": {"properties": {"datapack_id": {}, "conversation_id": {}}},
+                },
+                {
+                    "name": "memory_search",
+                    "inputSchema": {"properties": {"query": {}, "datapack_id": {}, "conversation_id": {}}},
+                },
+            ]
+        }
+        live.ensure_context = lambda title="": setattr(live, "datapack_id", "dp-demo") or setattr(live, "conversation_id", "conv-1") or ("dp-demo", "conv-1")  # type: ignore[method-assign]
+
+        def fake_call(tool: str, args: dict) -> dict:
+            captured["tool"] = tool
+            captured["args"] = args
+            return {"ok": True}
+
+        live._mcp_call = fake_call  # type: ignore[method-assign]
+        res = live.call_tool("memory_search", {"query": "leak xai-FAKE123456789012345678"})
+        self.assertEqual(res["tool"], "memory_search")
+        self.assertEqual(captured["args"]["datapack_id"], "dp-demo")
+        self.assertEqual(captured["args"]["conversation_id"], "conv-1")
+        self.assertNotIn("xai-FAKE", captured["args"]["query"])
+
+        with self.assertRaises(ValueError):
+            live.call_tool("not_a_real_tool", {})
+
+    def test_parse_command_headcount_direct_and_squad(self) -> None:
+        self.assertEqual(parse_command("Hey squad, give me a headcount right now")["mode"], "headcount")
+        self.assertEqual(parse_command("Sound off")["mode"], "headcount")
+        d = parse_command("Hey Evening, check Atom's code on https://mekodata.ai/")
+        self.assertEqual(d["mode"], "direct")
+        self.assertEqual(d["target"], "evening")
+        self.assertEqual(d["urls"], ["https://mekodata.ai/"])
+        s = parse_command("Audit https://github.com/danielceozen/triad-meko-contextcon")
+        self.assertEqual(s["mode"], "squad")
+        self.assertEqual(s["urls"], ["https://github.com/danielceozen/triad-meko-contextcon"])
+
+    def test_headcount_and_direct_command(self) -> None:
+        hc = build_headcount()
+        self.assertEqual([e["agent"] for e in hc], ["atom", "evening", "ara", "leo", "celtic"])
+        self.assertTrue(all(e["speak"] and e["text"] for e in hc))
+        d = handle_direct_command("evening", "status check", self.meko, use_live_celtic=False)
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["agent"], "evening")
+        self.assertEqual(len(d["voice_events"]), 1)
+
+    def test_exact_review_chain_passes_and_holds_on_leo_failure(self) -> None:
+        # Passing run: Evening checks Atom -> Ara checks Evening; Celtic checks Leo -> Ara checks Celtic -> Ara APPROVES
+        ok_run = run_swarm(
+            "Verify exact review chain",
+            self.meko,
+            use_live_celtic=False,
+            sandbox_code="print('CHAIN_OK')",
+        )
+        self.assertTrue(ok_run["ok"])
+        self.assertEqual(
+            [s["step"] for s in ok_run["review_chain"]],
+            ["evening_checks_atom", "ara_checks_evening", "celtic_checks_leo", "ara_checks_celtic"],
+        )
+        self.assertTrue(all(s["passed"] for s in ok_run["review_chain"]))
+        self.assertTrue(ok_run["gatekeeper_approved"])
+        # Low-noise: passing run speaks ONLY Ara's closing gatekeeper sign-off
+        self.assertEqual([e["agent"] for e in ok_run["voice_events"]], ["ara"])
+        self.assertEqual(ok_run["voice_events"][0]["kind"], "gate_check")
+
+        # Failing Leo run: Celtic flags Leo -> Ara holds Celtic -> Ara HOLDS final gatekeeper
+        bad_run = run_swarm(
+            "Verify gatekeeper hold",
+            self.meko,
+            use_live_celtic=False,
+            sandbox_code="import sys; sys.exit(2)",
+        )
+        self.assertFalse(bad_run["gatekeeper_approved"])
+        by_step = {s["step"]: s for s in bad_run["review_chain"]}
+        self.assertTrue(by_step["evening_checks_atom"]["passed"])
+        self.assertTrue(by_step["ara_checks_evening"]["passed"])
+        self.assertFalse(by_step["celtic_checks_leo"]["passed"])
+        self.assertFalse(by_step["ara_checks_celtic"]["passed"])
+        # Low-noise alerts fired for Celtic holding Leo + Ara holding Celtic + final Ara hold
+        self.assertTrue(any(e["agent"] == "celtic" and e["blocking"] for e in bad_run["voice_events"]))
+        self.assertTrue(any(e["agent"] == "ara" and e["blocking"] for e in bad_run["voice_events"]))
 
 
 if __name__ == "__main__":

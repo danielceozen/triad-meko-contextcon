@@ -1,0 +1,41 @@
+{
+  "backend": {
+    "url": "http://127.0.0.1:8088",
+    "preserve_wiring": true,
+    "datapack": "contextcon_demo"
+  },
+  "audio": {
+    "mode": "local_whisper_toggle",
+    "voicebox_url": "http://127.0.0.1:17493",
+    "engine": "chatterbox_turbo",
+    "stt_model": "whisper-base",
+    "tts_retries": 2,
+    "tts_backoff_sec": 0.7
+  },
+  "hierarchy": {
+    "co_leads": ["atom", "evening"],
+    "workers": ["leo", "celtic"],
+    "gatekeeper": "ara",
+    "review_chain": [
+      "Evening checks Atom",
+      "Ara checks Evening",
+      "Celtic checks Leo",
+      "Ara checks Celtic",
+      "Ara final gatekeeper"
+    ],
+    "voice_binds": {
+      "atom": "9b96a2da-5485-4858-a89e-07e4894b723b",
+      "evening": "486d6e1b-fbcc-4716-ac25-be6aef936c87",
+      "ara": "e6fb2630-2231-4a6c-b301-df4e2bcf024c",
+      "leo": "1e000001-0000-4000-8000-000000000030",
+      "celtic": "ce171c01-0000-4000-8000-000000000030"
+    },
+    "voice_interrupt_budget": "low"
+  },
+  "browser": {
+    "side_pane": true,
+    "side_ratio": 0.36,
+    "default_url": "https://mekodata.ai/",
+    "auto_attach_urls": true
+  }
+}
