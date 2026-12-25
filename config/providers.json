@@ -1,0 +1,45 @@
+{
+  "default_provider": "grok3mini_xai_direct",
+  "providers": {
+    "grok3mini_xai_direct": {
+      "type": "openai_compatible",
+      "display_name": "Grok 3 Mini",
+      "base_url": "https://api.x.ai/v1",
+      "model": "grok-3-mini",
+      "api_key_env": "XAI_API_KEY",
+      "system_prompt_mode": "pass_through",
+      "identity_prompt_path": "config/identity_prompt.txt",
+      "enabled": true,
+      "notes": "Direct OpenAI-compatible endpoint with verbatim role=system pass-through (no proxy stripping)."
+    },
+    "local_gguf": {
+      "type": "local_gguf",
+      "display_name": "Local GGUF (llama.cpp --jinja)",
+      "runtime": "llama_cpp",
+      "runtime_path": "[PATH_TO_LLAMA_SERVER_EXE]",
+      "host": "127.0.0.1",
+      "port": 8081,
+      "model_path": "[PATH_TO_LOCAL_MODEL_GGUF]",
+      "context_size": 2048,
+      "threads": 2,
+      "base_url": "http://127.0.0.1:8081/v1",
+      "gpu_layers": 0,
+      "use_model_chat_template": true,
+      "system_prompt_mode": "pass_through",
+      "identity_prompt_path": "config/identity_prompt.txt",
+      "auto_start": true,
+      "enabled": true,
+      "notes": "Optional 100% offline CPU sidecar bound to 127.0.0.1 only. Uses model's embedded Jinja chat template."
+    },
+    "grok3mini_jan_fallback": {
+      "type": "openai_compatible",
+      "display_name": "Grok 3 Mini (Local Proxy Fallback)",
+      "base_url": "http://localhost:1337/v1",
+      "model": "grok-3-mini",
+      "api_key_env": "JAN_LOCAL_API_KEY",
+      "system_prompt_mode": "pass_through",
+      "enabled": false,
+      "notes": "Optional fallback proxy; disabled by default so proxies cannot strip the system message."
+    }
+  }
+}

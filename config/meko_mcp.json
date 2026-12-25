@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "meko": {
+      "transport": "http",
+      "url": "https://mcp.mekodata.ai/mcp",
+      "notes": "Set MEKO_MCP_URL=http://127.0.0.1:7777/mcp if running Meko locally via WSL2/Linux/macOS."
+    },
+    "voicebox-atom": {
+      "url": "http://127.0.0.1:17493/mcp",
+      "headers": {
+        "X-Voicebox-Client-Id": "Atom"
+      }
+    },
+    "voicebox-evening": {
+      "url": "http://127.0.0.1:17493/mcp",
+      "headers": {
+        "X-Voicebox-Client-Id": "Evening"
+      }
+    },
+    "voicebox-ara": {
+      "url": "http://127.0.0.1:17493/mcp",
+      "headers": {
+        "X-Voicebox-Client-Id": "Ara"
+      }
+    }
+  }
+}
