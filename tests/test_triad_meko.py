@@ -1,4 +1,4 @@
-"""Automated unit tests for Triad + Meko (ContextCon). Run with: python -m unittest -v"""
+"""Automated unit tests for Triad + Meko (ContextCon). Run with: python -m unittest discover -s tests -v"""
 from __future__ import annotations
 
 import json
@@ -18,12 +18,21 @@ from meko_context import MekoContextClient, scrub_secrets
 class TestTriadMeko(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.store = Path(self.tmp.name) / "preview.json"
-        self.meko = MekoContextClient(datapack="test-pack", api_key="", store_path=self.store)
-        self.meko.force_preview = True
+        self.store = Path(self.tmp.name) / "unit_test_store.json"
+        self.meko = MekoContextClient(
+            datapack="test-pack",
+            api_key="",
+            store_path=self.store,
+            allow_offline_test_store=True,
+        )
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+    def test_live_client_refuses_silent_demo_fallback(self) -> None:
+        live = MekoContextClient(datapack="test-pack", mcp_url="https://mcp.mekodata.ai/mcp", api_key="")
+        with self.assertRaises(RuntimeError):
+            live.add_memory("Atom", "should fail loudly without MEKO_API_KEY")
 
     def test_cross_session_recall_and_self_learning_loop(self) -> None:
         m1 = self.meko.add_memory("Atom", "Use profile_id UUID for Voicebox MCP bindings.", tags=["voicebox"])
