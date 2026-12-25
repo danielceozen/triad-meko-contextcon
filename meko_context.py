@@ -192,17 +192,8 @@ class MekoContextClient:
         return _unwrap_mcp_result(res)
 
     def ensure_context(self, title: str = "Triad + Leo + Celtic Live Run") -> tuple[Optional[str], str]:
-        """Resolve live datapack_id (by name) and ensure a traced conversation_id exists."""
+        """Create traced conversation first, then resolve live datapack_id UUID."""
         self.ensure_initialized()
-        if not self.datapack_id:
-            dp_res = self._mcp_call("datapack_list", {"limit": 25})
-            items = dp_res.get("datapacks") or dp_res.get("items") or (dp_res if isinstance(dp_res, list) else [])
-            for item in items:
-                if isinstance(item, dict) and str(item.get("name") or "") == self.datapack:
-                    self.datapack_id = str(item.get("id") or item.get("datapack_id") or "")
-                    break
-            if not self.datapack_id and items and isinstance(items[0], dict):
-                self.datapack_id = str(items[0].get("id") or items[0].get("datapack_id") or "")
         if not self.conversation_id:
             args: Dict[str, Any] = {"title": title, "agent_id": "triad-orchestrator"}
             if self.datapack_id:
@@ -211,6 +202,15 @@ class MekoContextClient:
             self.conversation_id = _extract_id(conv_res, "conversation_id", "id") or ""
             if not self.conversation_id:
                 raise RuntimeError(f"Meko conversation_create did not return an id: {str(conv_res)[:300]}")
+        if not self.datapack_id:
+            dp_res = self._mcp_call("datapack_list", {"conversation_id": self.conversation_id, "limit": 25})
+            items = dp_res.get("datapacks") or dp_res.get("items") or (dp_res if isinstance(dp_res, list) else []) if isinstance(dp_res, dict) else (dp_res if isinstance(dp_res, list) else [])
+            for item in items:
+                if isinstance(item, dict) and str(item.get("name") or "") == self.datapack:
+                    self.datapack_id = str(item.get("id") or item.get("datapack_id") or "")
+                    break
+            if not self.datapack_id and items and isinstance(items[0], dict):
+                self.datapack_id = str(items[0].get("id") or items[0].get("datapack_id") or "")
         return self.datapack_id, self.conversation_id
 
     def list_tools(self) -> Any:
@@ -255,7 +255,7 @@ class MekoContextClient:
                 "text": f"[{agent}] {safe_text}",
                 "conversation_id": conv_id,
                 "agent_id": agent.lower(),
-                "metadata": {"tags": tags or [], "agent": agent, "ts": ts},
+                "metadata": json.dumps({"tags": tags or [], "agent": agent, "ts": ts}),
             }
             if dp_id:
                 args["datapack_id"] = dp_id
