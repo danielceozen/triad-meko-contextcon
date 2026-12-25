@@ -73,7 +73,13 @@ def generate_speech(
 ) -> Dict[str, Any]:
     pid, exact_name = resolve_profile(agent_name, client_id=client_id, base_url=base_url)
     cid = client_id or exact_name.strip()
-    payload = {"profile_id": pid, "text": scrub_secrets(text)[:400], "language": "en"}
+    engine = os.environ.get("VOICEBOX_ENGINE", "chatterbox_turbo").strip() or "chatterbox_turbo"
+    payload = {
+        "profile_id": pid,
+        "text": scrub_secrets(text)[:400],
+        "language": "en",
+        "engine": engine,
+    }
     req = urllib.request.Request(
         f"{base_url}/generate",
         data=json.dumps(payload).encode("utf-8"),
