@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 ROOT = Path(__file__).resolve().parent
 
 _SECRET_PATTERNS = [
+    re.compile(r"\bmko_tkn_[A-Za-z0-9_-]{8,}\b"),
     re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"),
     re.compile(r"\bgsk_[A-Za-z0-9_-]{16,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b"),
