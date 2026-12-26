@@ -20,7 +20,7 @@ import browser_engine as be
 from engine.providers import chat_completion
 import forge_gate as fg
 from meko_context import MekoContextClient, scrub_secrets
-from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
+from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit, simulate_grover_search
 import security_guards as sg
 from skills_registry import load_catalog
 from smart_router_guard import SmartRouterGuard
@@ -306,11 +306,12 @@ class TestTriadMekoV2(unittest.TestCase):
         escaped = sg.escape_xss("<script>alert(1)</script>")
         self.assertNotIn("<script>", escaped)
         self.assertIn("&lt;script&gt;", escaped)
-        con = sqlite3.connect(":memory:")
-        con.execute("CREATE TABLE users (id TEXT, name TEXT)")
-        con.execute("INSERT INTO users VALUES ('u1', 'Alice')")
-        self.assertEqual(sg.safe_sql_query(con, "u1"), ["Alice"])
-        self.assertEqual(sg.safe_sql_query(con, "u1' OR '1'='1"), [])
+        with sqlite3.connect(":memory:") as con:
+            con.execute("CREATE TABLE users (id TEXT, name TEXT)")
+            con.execute("INSERT INTO users VALUES ('u1', 'Alice')")
+            self.assertEqual(sg.safe_sql_query(con, "u1"), ["Alice"])
+            self.assertEqual(sg.safe_sql_query(con, "u1' OR '1'='1"), [])
+        con.close()
         self.assertTrue(sg.validate_external_url("https://example.com"))
         for bad_u in ("http://169.254.169.254/latest/meta-data/", "http://169.254.169.254./", "http://127.0.0.1:8088/", "file:///etc/passwd"):
             self.assertFalse(sg.validate_external_url(bad_u), bad_u)
@@ -358,6 +359,15 @@ class TestTriadMekoV2(unittest.TestCase):
         lines[0] = lines[0].replace("REJECTED_PATH", "TAMPERED")
         ledger.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         self.assertFalse(ledger.verify_chain()[0])
+
+    def test_grover_search_probability_and_query_advantage(self) -> None:
+        res = simulate_grover_search(n_qubits=10, target_index=777)
+        self.assertTrue(res["found_target"])
+        self.assertEqual(res["top_measured_index"], 777)
+        self.assertGreater(res["target_probability"], 0.99)
+        self.assertLess(res["oracle_calls"], res["classical_avg_checks"] // 10)
+        with self.assertRaises(ValueError):
+            simulate_grover_search(n_qubits=30)
 
     def test_browser_engine_status_and_safety(self) -> None:
         st = be.engine_status()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""app.py — Triad Studio v3.0 (Antigravity-Style Agent Desktop + Playwright + Selenium + Live Meko).
+"""app.py — Triad Studio v3.3 (Antigravity-Style Agent Desktop + SmartRouterGuard + ForgeGate + Live Meko).
 
 Features:
   - Antigravity-style IDE layout (sleek top bar, left icon activity rail, center Mission timeline + pinned bottom composer)
@@ -32,7 +32,7 @@ import mongo_memory
 import voicebox_bridge as vb
 from atoms_swarm import extract_urls, run_swarm, safe_fetch_preview
 from meko_context import MekoContextClient
-from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
+from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit, simulate_grover_search
 from skills_registry import load_catalog
 from swarm_orchestrator import build_headcount, handle_chat_command, handle_direct_command, parse_command
 
@@ -57,7 +57,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Triad Studio v3.0 · Agent Desktop</title>
+<title>Triad Studio v3.3 · Agent Desktop</title>
 <style>
   :root {
     --bg:#0d1117; --panel:#161b22; --panel2:#11161d; --border:#262c36; --border2:#30363d;
@@ -185,7 +185,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <div class="app">
   <header class="topbar">
-    <div class="brand"><span class="orb"></span> TRIAD STUDIO <span style="color:var(--dim);font-weight:400">v3.1</span></div>
+    <div class="brand"><span class="orb"></span> TRIAD STUDIO <span style="color:var(--dim);font-weight:400">v3.3</span></div>
     <div class="pills" id="statusPills"><span class="pill">Connecting...</span></div>
     <div class="top-actions">
       <button onclick="runHeadcount()" title="Sequential 5-Voice Roll Call">Headcount</button>
@@ -1182,7 +1182,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(run_python_sandbox(str(body.get("code") or "")))
                 return
             if self.path == "/api/sandbox/quantum":
-                self._json(simulate_2qubit_circuit(body.get("gates")))
+                if str(body.get("mode") or "").strip().lower() == "grover":
+                    self._json(simulate_grover_search(int(body.get("n_qubits", 10)), body.get("target_index")))
+                else:
+                    self._json(simulate_2qubit_circuit(body.get("gates")))
                 return
             if self.path == "/api/meko/search":
                 self._json({"ok": True, **MekoContextClient(datapack=AGENTS_CFG["meko_datapack"]).search(str(body.get("query") or ""), top_k=5)})
@@ -1201,7 +1204,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Triad Studio v3.0 running at http://127.0.0.1:{PORT}")
+    print(f"Triad Studio v3.3 running at http://127.0.0.1:{PORT}")
     srv.serve_forever()
     return 0
 

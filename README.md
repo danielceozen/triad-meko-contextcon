@@ -1,4 +1,4 @@
-# Triad Studio v3.1 — One Memory, Every Coding Agent
+# Triad Studio v3.3 — One Memory, Every Coding Agent
 
 > Built for **ContextCon: Remember Everything** (YugabyteDB / HackerEarth) — Track: **Challenge 1: One Memory, Every Coding Agent**  
 > Created by **Daniel Geary, CCHt** — Founder, **Zen Hypnosis** (501(c)(3) Nonprofit, Attalla, Alabama)
@@ -26,20 +26,26 @@ Supervisor & Final Gatekeeper:  Ara reconciles BOTH lanes — cheers clean wins,
 - **No Rubber-Stamping / Strict Gatekeeper:** Markdown-safe HOLD parser (`**HOLD**`, `_HOLD_`, `### HOLD`), honest error reporting when an LLM is unavailable, and real isolated Python sandbox checks (`exit_code != 0` automatically triggers `HOLD` across Celtic and Ara).
 - **Hands-Free Voice & Managed Voicebox (MIT License):** Spawns headless `voicebox-server-cuda.exe --parent-pid <PID>` inside Triad Studio with 5 exact `30.000s` (24kHz mono PCM) clones, automatic WAV caching (`artifacts/voice_cache/`), and WebAudio 16kHz PCM VAD + local Whisper transcription.
 - **Docked Chromium Side Browser + Automation:** Electron `WebContentsView` side browser plus real **Playwright (`1.66.1`)** and **Selenium (`4.55.0`)** with SSRF/scheme/path-traversal guards (`browser_engine.py`).
+- **v3.3 Hardening & Invention Pipeline:**
+  - **`smart_router_guard.py`** — Pure-AST math verifier (zero `eval`/`compile`/`exec`), thread-safe Groq `429` token bucket, Markdown/fence-safe verdict parser, strict Track B `exit_code == 0` gate, and complexity-scored escalation (`llama3.2:1b` → Groq → `grok-4.20` → `grok-4.7`).
+  - **`forge_gate.py`** — Zero-trust DryRun Arena (isolated temp replica + scrubbed env), OWASP/slopsquatting scanner (`sys.stdlib_module_names`), `OwnerGate`, and tamper-evident SHA-256 hash-chained `ForgeLedger`.
+  - **`code_invention_runner.py`** — Blueprint → live Atom code → `forge_gate` verification → signed ledger receipt.
+  - **`security_guards.py`** — Verified stdlib-only XSS, parameterized SQLite SQLi, SSRF (incl. trailing-dot `169.254.169.254.`), and slopsquatting guards.
+  - **Quantum Simulator (`sandbox_runner.py`):** Exact 2-qubit Bell state **plus** vectorized `2–16` qubit **Grover's Search** (`POST /api/sandbox/quantum` with `mode: "grover"`).
 
 ## Why It Stands Out (ContextCon Rubric)
 | Criterion | How Triad Studio Delivers |
 |---|---|
 | **Use of Meko (30%)** | Shared `contextcon_demo` datapack across 5 agents, 49 live MCP tools wired in UI, cross-session recall excluding current conversation, `memory_promote` self-learning loop, and traceable `Swarm_Audit_*.md` artifacts. |
 | **Impact & Usefulness (25%)** | Codifies project rules once, stops multi-agent teams from drifting or leaking secrets into memory, and distinguishes casual chat from engineering runs. |
-| **Technical Execution (20%)** | Clean Python core, 17 automated unit tests, fail-loudly Meko client, scrubbed-env sandbox, verbatim `role: "system"` pass-through, Playwright + Selenium automation. |
+| **Technical Execution (20%)** | Clean Python core, **20 automated unit tests**, fail-loudly Meko client, pure-AST verifier, `forge_gate` dry-run ledger, scrubbed-env sandbox, verbatim `role: "system"` pass-through, Playwright + Selenium automation. |
 | **Innovation (15%)** | 2-lane parallel peer-review hierarchy with Ara as supervisor/mentor/advisor/gatekeeper, secret scrubbing, live browser automation, and hands-free cloned voices. |
 | **Presentation (10%)** | Live desktop studio, unlisted demo video (`https://youtu.be/SGY3YiU-7rA`), 6-slide presentation deck, and traceable audit receipts. |
 
 ## Quickstart
 
 ```powershell
-# 1. Run all 17 automated unit tests (zero API keys needed)
+# 1. Run all 20 automated unit tests (zero API keys needed)
 python -m unittest discover -s tests -v
 
 # 2. Launch Triad Studio desktop app (starts app.py + managed Voicebox if localhost)

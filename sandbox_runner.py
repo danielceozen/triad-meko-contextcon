@@ -113,3 +113,62 @@ def simulate_2qubit_circuit(gates: Optional[List[Dict[str, Any]]] = None) -> Dic
     probs = {labels[i]: round(abs(state[i]) ** 2, 6) for i in range(4)}
     amps = {labels[i]: f"{state[i].real:+.4f}{state[i].imag:+.4f}j" for i in range(4)}
     return {"simulator": "pure_python_statevector_2qubit", "gates": gates, "amplitudes": amps, "probabilities": probs}
+
+
+def simulate_grover_search(n_qubits: int = 10, target_index: int | None = None) -> Dict[str, Any]:
+    """Run an exact statevector Grover's Search simulation (2..16 qubits).
+    Uses NumPy vectorization when installed; falls back cleanly to stdlib Python math.
+    Note: demonstrates genuine quadratic ORACLE-QUERY reduction (~pi/4 * sqrt(N)),
+    NOT classical hardware speedup over direct lookup.
+    """
+    n = int(n_qubits)
+    if n < 2 or n > 16:
+        raise ValueError(f"n_qubits must be between 2 and 16 (got {n}).")
+    size = 1 << n
+    target = (size // 3) if target_index is None else int(target_index)
+    if target < 0 or target >= size:
+        raise ValueError(f"target_index must be in [0, {size - 1}] (got {target}).")
+    iterations = max(1, int(math.floor((math.pi / 4.0) * math.sqrt(size))))
+    t0 = time.time()
+
+    try:
+        import numpy as np  # type: ignore[import-not-found]
+
+        state = np.full(size, 1.0 / math.sqrt(size), dtype=np.float64)
+        for _ in range(iterations):
+            state[target] = -state[target]  # oracle phase flip
+            mean = float(np.mean(state))
+            state = 2.0 * mean - state      # diffusion (inversion about mean)
+        probs = state * state
+        top_idx = int(np.argmax(probs))
+        target_prob = float(probs[target])
+        top_prob = float(probs[top_idx])
+        backend = "numpy_statevector_grover"
+    except ImportError:
+        amp = 1.0 / math.sqrt(size)
+        state_py = [amp] * size
+        for _ in range(iterations):
+            state_py[target] = -state_py[target]
+            mean = sum(state_py) / size
+            two_mean = 2.0 * mean
+            state_py = [two_mean - v for v in state_py]
+        probs_py = [v * v for v in state_py]
+        top_idx = max(range(size), key=lambda i: probs_py[i])
+        target_prob = probs_py[target]
+        top_prob = probs_py[top_idx]
+        backend = "pure_python_statevector_grover"
+
+    return {
+        "simulator": backend,
+        "n_qubits": n,
+        "search_space": size,
+        "target_index": target,
+        "oracle_calls": iterations,
+        "classical_avg_checks": size // 2,
+        "query_reduction_factor": round((size / 2.0) / iterations, 2),
+        "target_probability": round(target_prob, 6),
+        "top_measured_index": top_idx,
+        "top_measured_probability": round(top_prob, 6),
+        "found_target": top_idx == target,
+        "duration_ms": int((time.time() - t0) * 1000),
+    }
