@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from engine.providers import chat_completion
 from meko_context import MekoContextClient, scrub_secrets
+import mongo_memory
 
 ROOT = Path(__file__).resolve().parent
 AGENTS_CFG_PATH = ROOT / "config" / "agents.json"
@@ -585,44 +586,59 @@ def handle_direct_command(
 
     hits = meko.search(clean, top_k=3)
     snippets = _extract_meko_snippets(hits, limit=2)
+    mongo_snippets = [] if meko.allow_offline_test_store else mongo_memory.search_memories(key, clean, limit=3)
 
     llm_reply = ""
-    source = "live_meko_recall"
-    # Celtic uses XAI_API_KEY only; Atom/Evening/Ara/Leo always use local Ollama + live Meko!
+    llm_err = ""
+    source = "mongo_meko_recall" if mongo_snippets else "live_meko_recall"
+    # Celtic uses XAI_API_KEY only; Atom/Evening/Ara/Leo always use local Ollama + MongoDB + live Meko!
     should_think = (not meko.allow_offline_test_store) and (use_live_celtic if key == "celtic" else True)
     if should_think:
-        mem_ctx = ("\nRelevant Meko memory:\n- " + "\n- ".join(snippets)) if snippets else ""
+        ctx_parts = []
+        if mongo_snippets:
+            ctx_parts.append("Your real MongoDB (twinsdg) memories:\n- " + "\n- ".join(mongo_snippets))
+        if snippets:
+            ctx_parts.append("Recent shared Meko memory:\n- " + "\n- ".join(snippets))
+        mem_ctx = ("\n" + "\n\n".join(ctx_parts)) if ctx_parts else ""
         is_casual = not _CODE_OR_TASK_RE.search(clean)
+        addr_note = (
+            "Call him 'Dad' (never 'Boss')." if key in ("atom", "evening", "ara")
+            else ("Call him 'Creator' (never 'Dad' or 'Boss')." if key == "leo" else "Call him whatever fits naturally.")
+        )
         tone_rule = (
-            "This is a normal everyday conversation (NOT a coding task). Answer warmly, naturally, and concisely in 1-2 short spoken sentences—like talking to Dad. Zero coding jargon, zero logs, zero UUIDs."
+            f"Normal everyday talk (NOT coding). {addr_note} Speak naturally in your own voice—relaxed Southern vibe, casual cussing is fine when it fits. 1-2 short spoken sentences, zero jargon or UUIDs."
             if is_casual
-            else "Answer Daniel directly and clearly in 1-2 short spoken sentences. Do NOT recite raw UUIDs, logs, or metadata."
+            else f"{addr_note} Answer directly and naturally in 1-2 short spoken sentences. Zero raw UUIDs, logs, or metadata."
         )
         llm = _llm_think(
             key,
             f"Daniel spoke directly to you ({name}): \"{clean}\"{mem_ctx}\n\n{tone_rule}",
             max_tokens=110,
-            temperature=0.4 if is_casual else 0.25,
+            temperature=0.45 if is_casual else 0.25,
         )
         if llm["ok"] and llm["reply"]:
             llm_reply = llm["reply"]
             source = llm["model"]
+        else:
+            llm_err = llm.get("error") or ""
 
     if llm_reply:
         reply = llm_reply
     else:
-        role_ack = {
-            "atom": "Atom here, loud and clear.",
-            "evening": "Evening here, I hear you loud and clear, Boss.",
-            "ara": "Ara here, gatekeeper listening.",
-            "leo": "Leo here, sandbox ready.",
-            "celtic": "Celtic here, I hear you — live LLM key is unset right now.",
-        }[key]
-        reply = f"{role_ack} What do you need me to work on?"
+        # ZERO fake canned greeting loops — honestly report live status + surface real MongoDB memory if found!
+        if meko.allow_offline_test_store:
+            reply = f"{name} online."
+        elif mongo_snippets:
+            who = "Dad" if key in ("atom", "evening", "ara") else ("Creator" if key == "leo" else "Daniel")
+            reply = f"{name} here, {who} — my local LLM isn't loaded yet ({_short_reason(llm_err, 70)}), so I'm reading straight from MongoDB: {mongo_snippets[0]}"
+        else:
+            who = "Dad" if key in ("atom", "evening", "ara") else ("Creator" if key == "leo" else "Daniel")
+            reply = f"{name} here, {who} — I'm not hooked to a live model right now ({_short_reason(llm_err, 90)}). Give me a fresh Gemini/Groq key or local Ollama SSD model and I'll speak on my own."
 
     mem = meko.add_memory(name, f"DIRECT CALL: {clean} -> {reply}", tags=["direct", key])
     thoughts = [
         {"agent": name, "step": "Wake Word", "detail": f"Matched direct voice call to {name} (source={source})."},
+        {"agent": name, "step": "MongoDB (twinsdg)", "detail": ("; ".join(mongo_snippets)[:240] if mongo_snippets else "No MongoDB memory hit.")},
         {"agent": name, "step": "Meko Recall", "detail": ("; ".join(snippets)[:220] if snippets else "No prior matching memory.")},
         {"agent": name, "step": "Reply", "detail": _short_reason(reply, 240)},
         {"agent": name, "step": "Meko Logged", "detail": f"Saved in conversation {conv_id} (memory_id={_mid(mem)})."},

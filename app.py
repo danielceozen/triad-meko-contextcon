@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import browser_engine as be
+import mongo_memory
 import voicebox_bridge as vb
 from atoms_swarm import extract_urls, run_swarm, safe_fetch_preview
 from meko_context import MekoContextClient
@@ -971,8 +972,10 @@ async function listMekoTools() {
 async function refreshStatus() {
   const st = await (await fetch('/api/status')).json();
   const beSt = st.browser_engines || { playwright: {}, selenium: {} };
+  const mg = st.mongo || { up: false, count: 0 };
   document.getElementById('statusPills').innerHTML =
     `<span class="pill ${st.meko.configured?'ok':'warn'}"><span class="dot"></span>Meko</span>` +
+    `<span class="pill ${mg.up?'ok':'warn'}"><span class="dot"></span>Mongo ${mg.up?mg.count:'OFF'}</span>` +
     `<span class="pill ${st.voicebox.up?'ok':'err'}"><span class="dot"></span>Voicebox ${st.voicebox.up?st.voicebox.profiles.length+'×':'OFF'}</span>` +
     `<span class="pill ${st.xai_key_set?'ok':'warn'}"><span class="dot"></span>Celtic</span>` +
     `<span class="pill ${beSt.playwright.installed?'ok':'warn'}"><span class="dot"></span>Playwright</span>` +
@@ -1034,6 +1037,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({
                 "ok": True,
                 "meko": meko_status(),
+                "mongo": mongo_memory.status(),
                 "voicebox": vb.status(),
                 "xai_key_set": bool(os.environ.get("XAI_API_KEY", "").strip()),
                 "browser_engines": be.engine_status(),
