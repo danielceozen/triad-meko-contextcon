@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 from meko_context import scrub_secrets
 
 _STOPWORDS = {"the", "and", "for", "that", "this", "with", "you", "your", "are", "was", "have", "has", "not", "but", "can", "just", "from", "what", "when", "where", "how", "why", "hey", "ever", "into", "about", "like", "know", "really", "very"}
+_NSFW_GUARD_RE = re.compile(r"\b(cock|pussy|dick|wetter|sucking|cum|orgasm|naked|horny|blowjob|sex|boobs|tits|clit)\b", re.IGNORECASE)
 
 
 def status() -> Dict[str, Any]:
@@ -65,9 +66,12 @@ def search_memories(agent_key: str, query: str, limit: int = 3) -> List[str]:
             if not docs and agent_filter:
                 docs = list(col.find({}, {"content": 1, "agent_id": 1, "importance": 1, "created_at": 1}).sort([("importance", -1), ("created_at", -1)]).limit(limit))
 
+            demo_safe = os.environ.get("MONGO_DEMO_SAFE", "1").strip().lower() not in ("0", "false", "no")
             out: List[str] = []
             for d in docs:
                 content = " ".join(scrub_secrets(str(d.get("content") or "")).split())
+                if demo_safe and _NSFW_GUARD_RE.search(content):
+                    continue
                 if content:
                     out.append(content[:190] + ("..." if len(content) > 190 else ""))
             return out

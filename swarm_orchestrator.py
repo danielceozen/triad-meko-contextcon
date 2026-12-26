@@ -94,6 +94,61 @@ def _load_system_prompt(agent_key: str) -> str:
     return f"You are {DISPLAY_NAMES.get(agent_key, agent_key)}, part of Daniel's squad (Evening = Atom - Ara - Leo - Celtic). Be direct, honest, concise, and helpful."
 
 
+def _groq_chat(agent_key: str, prompt: str, *, max_tokens: int = 180, temperature: float = 0.45) -> Dict[str, Any]:
+    """Call Groq using this agent's OWN 2 dedicated keys (primary + automatic failover).
+    Never touches XAI_API_KEY (reserved strictly for Celtic).
+    """
+    import urllib.error
+    import urllib.request
+
+    ak = agent_key.strip().upper()
+    keys = [
+        k for k in (
+            os.environ.get(f"{ak}_GROQ_KEY_1", "").strip(),
+            os.environ.get(f"{ak}_GROQ_KEY_2", "").strip(),
+        )
+        if k
+    ]
+    if not keys:
+        return {"ok": False, "model": "groq_unset", "reply": "", "error": f"{ak}_GROQ_KEY_1/2 unset."}
+
+    model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
+    sys_prompt = _load_system_prompt(agent_key)
+    payload = {
+        "model": model,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": scrub_secrets(prompt)},
+        ],
+    }
+    last_err = ""
+    for idx, key in enumerate(keys, 1):
+        try:
+            req = urllib.request.Request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "TriadStudio/3.2",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=25.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            reply = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+            if reply:
+                return {"ok": True, "model": f"groq:{model}#{idx}", "reply": reply, "error": ""}
+            last_err = f"key#{idx} empty reply"
+        except urllib.error.HTTPError as e:
+            last_err = f"key#{idx} HTTP {e.code}"
+        except Exception as e:
+            last_err = f"key#{idx} {scrub_secrets(str(e))[:90]}"
+    return {"ok": False, "model": "groq_err", "reply": "", "error": last_err}
+
+
 def _ollama_chat(agent_key: str, prompt: str, *, max_tokens: int = 160, temperature: float = 0.25) -> Dict[str, Any]:
     """Call local Ollama (zero cloud API key, zero xAI usage) for Atom/Evening/Ara/Leo."""
     import urllib.request
@@ -131,10 +186,15 @@ def _ollama_chat(agent_key: str, prompt: str, *, max_tokens: int = 160, temperat
 def _llm_think(agent_key: str, prompt: str, *, max_tokens: int = 160, temperature: float = 0.25) -> Dict[str, Any]:
     """Strict routing rule:
       - Celtic ONLY uses XAI_API_KEY (Grok 3 Mini verbatim pass_through).
-      - Atom, Evening, Ara, Leo stay strictly on local Ollama + live Meko (NEVER xAI).
+      - Atom, Evening, Ara, Leo each use their OWN 2 dedicated Groq keys (never xAI),
+        falling back to local Ollama only if their Groq keys are unset.
     """
-    if agent_key.strip().lower() != "celtic":
-        return _ollama_chat(agent_key, prompt, max_tokens=max_tokens, temperature=temperature)
+    ak = agent_key.strip().lower()
+    if ak != "celtic":
+        groq_res = _groq_chat(ak, prompt, max_tokens=max_tokens, temperature=temperature)
+        if groq_res["ok"] or groq_res["model"] != "groq_unset":
+            return groq_res
+        return _ollama_chat(ak, prompt, max_tokens=max_tokens, temperature=temperature)
     if not os.environ.get("XAI_API_KEY", "").strip():
         return {"ok": False, "model": "skipped", "reply": "", "error": "XAI_API_KEY unset (Celtic only; no fake fallback)."}
     try:
