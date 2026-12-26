@@ -20,6 +20,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional
 
 from meko_context import MekoContextClient
+from recall_evidence_packer import build_leo_recall_summary, extract_recall_evidence
 from sandbox_runner import run_python_sandbox
 from swarm_orchestrator import (
     _extract_meko_snippets,
@@ -184,34 +185,16 @@ def run_swarm(
             leo_summary = f"Sandbox exit_code={sb['exit_code']} ({sb['duration_ms']}ms): {(sb['stdout'] or sb['stderr']).strip()[:120]}"
         else:
             sb = {"ok": True, "ran": False, "exit_code": 0, "stdout": "", "stderr": "", "duration_ms": 0}
-            prior_hits = meko.search(clean_task, top_k=5)
-            prior_snips = _extract_meko_snippets(
+            prior_hits = meko.search(clean_task, top_k=6)
+            ev = extract_recall_evidence(
                 prior_hits,
-                limit=2,
-                max_chars=260,
-                exclude_conversation_id=meko.conversation_id,
+                exclude_conv_id=meko.conversation_id,
+                limit=3,
+                max_total_chars=900,
             )
-            raw_prior = prior_hits.get("results")
-            prior_items = (
-                raw_prior
-                if isinstance(raw_prior, list)
-                else (
-                    (raw_prior.get("memories") or raw_prior.get("results") or raw_prior.get("items") or [])
-                    if isinstance(raw_prior, dict)
-                    else []
-                )
-            )
-            prior_ids = [
-                str(it.get("memory_id") or it.get("id") or "")
-                for it in prior_items
-                if isinstance(it, dict)
-                and str(it.get("conversation_id") or "") != str(meko.conversation_id or "")
-                and (it.get("memory_id") or it.get("id"))
-            ][:len(prior_snips)]
-            if prior_snips:
-                id_tag = f" [ids={','.join(prior_ids)}]" if prior_ids else ""
-                leo_note = f"SWARM VERIFY (no sandbox code; recalled {len(prior_snips)} prior Meko memory hit(s){id_tag}): {' | '.join(prior_snips)[:380]}"
-                leo_summary = f"No custom sandbox code needed; verified {len(prior_snips)} prior Meko memory hit(s){id_tag}: {prior_snips[0][:160]}"
+            if ev["count"] > 0:
+                leo_summary = build_leo_recall_summary(ev, clean_task)
+                leo_note = f"SWARM VERIFY (no sandbox code): {leo_summary[:700]}"
             else:
                 leo_note = f"SWARM VERIFY: no custom sandbox code and 0 prior Meko memory hits for: {clean_task[:120]}"
                 leo_summary = "No custom sandbox code needed; 0 prior Meko memory hits found."

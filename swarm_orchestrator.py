@@ -579,7 +579,7 @@ def check_leo_by_celtic(
             prompt = (
                 f"You are Celtic checking Leo's verification for Daniel's message: {task}\n"
                 f"No custom sandbox code was submitted for this request.\n"
-                f"Leo's note: {leo_res.get('summary', '')[:450]}"
+                f"Leo's note:\n{leo_res.get('summary', '')[:950]}"
             )
         if browser_context:
             prompt += f"\nAttached browser context:\n{browser_context[:600]}"

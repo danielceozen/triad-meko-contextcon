@@ -20,6 +20,7 @@ import browser_engine as be
 from engine.providers import chat_completion
 import forge_gate as fg
 from meko_context import MekoContextClient, scrub_secrets
+import recall_evidence_packer as rep
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit, simulate_grover_search
 import security_guards as sg
 from skills_registry import load_catalog
@@ -368,6 +369,25 @@ class TestTriadMekoV2(unittest.TestCase):
         self.assertLess(res["oracle_calls"], res["classical_avg_checks"] // 10)
         with self.assertRaises(ValueError):
             simulate_grover_search(n_qubits=30)
+
+    def test_recall_evidence_packer_prevents_silent_truncation(self) -> None:
+        raw = {
+            "results": [
+                {"id": "now-1", "conversation_id": "c-now", "memory": "self log ignore"},
+                {"id": "m-1", "conversation_id": "c-old1", "memory": "URL host rule: block localhost and 169.254.169.254 SSRF."},
+                {"id": "m-2", "conversation_id": "c-old2", "memory": "Secret scrubbing + required datapack: contextcon_demo."},
+                {"id": "m-2", "conversation_id": "c-old2", "memory": "DUPLICATE"},
+            ]
+        }
+        ev = rep.extract_recall_evidence(raw, exclude_conv_id="c-now", limit=3, max_total_chars=900)
+        self.assertEqual(ev["count"], 2)
+        self.assertEqual(ev["ids"], ["m-1", "m-2"])
+        summ = rep.build_leo_recall_summary(ev, "Recall URL host, secret scrubbing, and contextcon_demo rules")
+        ok, missing = rep.enforce_complete_recall(summ, min_ids=2, required_terms=["169.254.169.254", "scrubbing", "contextcon_demo"])
+        self.assertTrue(ok, missing)
+        bad_ok, bad_issues = rep.enforce_complete_recall("short partial", min_ids=1, required_terms=["contextcon_demo"])
+        self.assertFalse(bad_ok)
+        self.assertTrue(any("contextcon_demo" in i for i in bad_issues))
 
     def test_browser_engine_status_and_safety(self) -> None:
         st = be.engine_status()
