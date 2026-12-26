@@ -187,6 +187,13 @@ class TestTriadMekoV2(unittest.TestCase):
         s = parse_command("Audit https://github.com/danielceozen/triad-meko-contextcon")
         self.assertEqual(s["mode"], "squad")
         self.assertEqual(s["urls"], ["https://github.com/danielceozen/triad-meko-contextcon"])
+        # Whisper mishearing aliases & end-of-sentence direct calls
+        self.assertEqual(parse_command("Aivling, are you picking me up on this?")["mode"], "direct")
+        self.assertEqual(parse_command("Aivling, are you picking me up on this?")["target"], "evening")
+        self.assertEqual(parse_command("Are you getting my message evening")["mode"], "direct")
+        self.assertEqual(parse_command("Are you getting my message evening")["target"], "evening")
+        self.assertEqual(parse_command("Hey Adam, check the plan")["target"], "atom")
+        self.assertEqual(parse_command("Aura, status check")["target"], "ara")
 
     def test_headcount_and_direct_command(self) -> None:
         hc = build_headcount()

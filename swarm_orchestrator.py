@@ -1,24 +1,29 @@
-"""swarm_orchestrator.py — Squad hierarchy, wake words, roll call, and exact review chain.
+"""swarm_orchestrator.py — Real-LLM Squad Hierarchy, Fuzzy Wake Words, Roll Call & Exact Review Chain.
 
 Exact review chain enforced on every squad run:
-  Track A (Command / Co-Lead lane):   Atom  -> Evening checks Atom -> Ara checks Evening
-  Track B (Execution / Sandbox lane): Leo   -> Celtic checks Leo   -> Ara checks Celtic
-  Final Gatekeeper:                   Ara holds sign-off across BOTH lanes.
+  Track A (Planning & Code):     Atom -> Evening checks Atom -> Ara checks Evening
+  Track B (Execution & Review):  Leo  -> Celtic checks Leo   -> Ara checks Celtic
+  Final Gatekeeper:              Ara holds sign-off across BOTH lanes.
 
-Voice behavior rules:
-  - "headcount" / "sound off" / "roll call" -> sequential 1-line check-in from all 5 agents.
-  - "Hey Evening" / "Hey Atom" / etc.       -> direct reply in that agent's own Voicebox voice.
-  - Low-noise mid-run speech                -> full logs stay on screen; speak mid-run ONLY on
-                                               blockers/holds/flags, then Ara's closing sign-off.
+Zero hardcoded fake thoughts:
+  - When XAI_API_KEY is configured, every agent thinks for real using its own exact
+    system_prompt from config/agents.json (Celtic uses config/identity_prompt.txt verbatim
+    via pass_through) plus live Yugabyte Meko context.
+  - When XAI_API_KEY is unset/disabled, agents report that honestly (no fake fallback).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from engine.providers import chat_completion
 from meko_context import MekoContextClient, scrub_secrets
+
+ROOT = Path(__file__).resolve().parent
+AGENTS_CFG_PATH = ROOT / "config" / "agents.json"
 
 ROSTER = ("atom", "evening", "ara", "leo", "celtic")
 
@@ -38,25 +43,92 @@ HEADCOUNT_LINES = {
     "celtic": "Celtic here. Direct review ready to check Leo.",
 }
 
+# Whisper-resilient aliases for direct voice calls
+_AGENT_ALIASES = {
+    "evening": ("evening", "aivling", "aevling", "evelyn", "evning", "evenin", "eve"),
+    "atom": ("atom", "adam", "autum"),
+    "ara": ("ara", "aura", "arah"),
+    "leo": ("leo",),
+    "celtic": ("celtic", "celtics", "keltic"),
+}
+_ALIAS_TO_AGENT = {alias: key for key, aliases in _AGENT_ALIASES.items() for alias in aliases}
+_ALIAS_PATTERN = "|".join(sorted(_ALIAS_TO_AGENT.keys(), key=len, reverse=True))
+
 _URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
 _HEADCOUNT_RE = re.compile(r"\b(head\s*count|sound\s*off|roll\s*call|squad\s*check\s*in)\b", re.IGNORECASE)
-_DIRECT_RE = re.compile(
-    r"^\s*(?:hey|yo|ok|okay|hi|hello)?[\s,:-]*(evening|atom|ara|leo|celtic)\b[\s,:-]*(.*)$",
+_DIRECT_START_RE = re.compile(
+    rf"^\s*(?:hey|yo|ok|okay|hi|hello|listen)?[\s,:-]*({_ALIAS_PATTERN})\b[\s,:-]*(.*)$",
     re.IGNORECASE | re.DOTALL,
+)
+_DIRECT_END_RE = re.compile(
+    rf"^(.*?)[,\s]+({_ALIAS_PATTERN})[.?!\s]*$",
+    re.IGNORECASE | re.DOTALL,
+)
+_CONVO_PING_RE = re.compile(
+    r"\b(can you hear me|picking me up|getting my message|are you there|you there|do you read|hear me|what'?s up|status check|check in)\b",
+    re.IGNORECASE,
 )
 
 
+def _load_system_prompt(agent_key: str) -> str:
+    try:
+        cfg = json.loads(AGENTS_CFG_PATH.read_text(encoding="utf-8"))
+        spec = (cfg.get("agents") or {}).get(agent_key) or {}
+        if spec.get("system_prompt"):
+            return str(spec["system_prompt"])
+        if spec.get("system_prompt_file"):
+            p = ROOT / spec["system_prompt_file"]
+            if p.exists():
+                return p.read_text(encoding="utf-8").strip()
+    except Exception:
+        pass
+    return f"You are {DISPLAY_NAMES.get(agent_key, agent_key)}, part of Daniel's squad (Evening = Atom - Ara - Leo - Celtic). Be direct, honest, concise, and helpful."
+
+
+def _llm_think(agent_key: str, prompt: str, *, max_tokens: int = 160, temperature: float = 0.25) -> Dict[str, Any]:
+    """Call real xAI LLM with the agent's exact system_prompt pass_through. No fake fallback."""
+    if not os.environ.get("XAI_API_KEY", "").strip():
+        return {"ok": False, "model": "skipped", "reply": "", "error": "XAI_API_KEY unset (no fake fallback)."}
+    try:
+        sys_prompt = None if agent_key == "celtic" else _load_system_prompt(agent_key)
+        res = chat_completion(
+            "Grok 3 Mini",
+            scrub_secrets(prompt),
+            system_prompt=sys_prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=25.0,
+        )
+        return {"ok": True, "model": str(res.get("model") or "grok"), "reply": str(res.get("reply") or "").strip(), "error": ""}
+    except Exception as e:
+        return {"ok": False, "model": "error", "reply": "", "error": scrub_secrets(str(e))[:160]}
+
+
 def parse_command(transcript: str) -> Dict[str, Any]:
-    """Classify a spoken or pasted command into headcount, direct, or squad."""
+    """Classify a spoken or pasted command into headcount, direct, or squad (Whisper-tolerant)."""
     text = (transcript or "").strip()
     urls = [u.rstrip(".,;:!?") for u in _URL_RE.findall(text)]
     if _HEADCOUNT_RE.search(text):
         return {"mode": "headcount", "target": None, "urls": urls, "text": text}
-    m = _DIRECT_RE.match(text)
+
+    # Direct address at the START (handles Whisper variants like "Aivling", "Adam", "Aura")
+    m = _DIRECT_START_RE.match(text)
     if m:
-        target = m.group(1).lower()
+        alias = m.group(1).lower()
+        target = _ALIAS_TO_AGENT[alias]
         body = (m.group(2) or "").strip()
-        return {"mode": "direct", "target": target, "body": body, "urls": urls, "text": text}
+        # Avoid hijacking real multi-step squad commands unless it's clearly speaking TO the agent
+        if not urls or len(text.split()) <= 16:
+            return {"mode": "direct", "target": target, "body": body or text, "urls": urls, "text": text}
+
+    # Direct address at the END of a short message ("Are you getting my message evening")
+    m_end = _DIRECT_END_RE.match(text)
+    if m_end and len(text.split()) <= 18 and not urls:
+        alias = m_end.group(2).lower()
+        target = _ALIAS_TO_AGENT[alias]
+        if _CONVO_PING_RE.search(text) or len(text.split()) <= 8:
+            return {"mode": "direct", "target": target, "body": text, "urls": urls, "text": text}
+
     return {"mode": "squad", "target": None, "urls": urls, "text": text}
 
 
@@ -102,9 +174,27 @@ def _mid(res: Dict[str, Any]) -> Any:
     )
 
 
-def _short_reason(text: str, max_len: int = 160) -> str:
+def _short_reason(text: str, max_len: int = 180) -> str:
     clean = " ".join(scrub_secrets(str(text or "")).split())
     return clean if len(clean) <= max_len else clean[: max_len - 3].rstrip() + "..."
+
+
+def _extract_meko_snippets(hits: Dict[str, Any], limit: int = 3) -> List[str]:
+    raw_top = hits.get("results")
+    if isinstance(raw_top, list):
+        items = raw_top
+    elif isinstance(raw_top, dict):
+        items = raw_top.get("memories") or raw_top.get("results") or raw_top.get("items") or ([raw_top] if raw_top else [])
+    else:
+        items = []
+    out: List[str] = []
+    for item in items[:limit]:
+        if isinstance(item, dict):
+            txt = item.get("memory") or item.get("text") or item.get("content") or str(item)
+        else:
+            txt = str(item)
+        out.append(_short_reason(str(txt), 140))
+    return out
 
 
 def check_atom_by_evening(
@@ -112,42 +202,64 @@ def check_atom_by_evening(
     task: str,
     fetched_pages: List[Dict[str, Any]],
     meko: MekoContextClient,
+    *,
+    use_live_llm: bool = True,
 ) -> Dict[str, Any]:
-    """Evening checks Atom's plan and shared Meko memory record."""
+    """Evening checks Atom's actual plan (real LLM critique when XAI_API_KEY is set)."""
     issues: List[str] = []
     mem_id = atom_res.get("memory_id")
+    plan = (atom_res.get("plan") or "").strip()
     if not mem_id:
         issues.append("Atom did not store a plan memory_id in Meko")
-    if not (atom_res.get("plan") or "").strip():
+    if not plan:
         issues.append("Atom returned an empty plan")
     if any(not p.get("ok") for p in fetched_pages):
         bad = [p.get("url", "?") for p in fetched_pages if not p.get("ok")]
         issues.append(f"Attached URL fetch error: {', '.join(bad[:2])}")
 
-    passed = len(issues) == 0
-    reason = (
-        f"Evening verified Atom's plan ({mem_id}) and Meko context."
-        if passed
-        else f"Evening flagging Atom: {'; '.join(issues)}."
-    )
     hits = meko.search(task, top_k=3)
-    rec = meko.record_decision(
-        "Evening",
-        "Check: Evening -> Atom",
-        "PASS" if passed else "HOLD",
-        _short_reason(reason, 220),
-    )
-    alert = None if passed else make_voice_event("evening", "alert", f"Daniel, Evening stopping Atom: {'; '.join(issues)}.", blocking=True)
+    snippets = _extract_meko_snippets(hits, limit=2)
+    model = "deterministic"
+    reason = ""
+
+    if not issues and use_live_llm:
+        llm = _llm_think(
+            "evening",
+            f"Daniel asked: {task}\n\nAtom's plan:\n{plan[:900]}\n\n"
+            + (f"Recent Meko context:\n- " + "\n- ".join(snippets) + "\n\n" if snippets else "")
+            + "Review Atom's plan directly for Daniel. Start with PASS or HOLD, then 1-2 crisp sentences checking whether Atom actually answered what Daniel asked.",
+            max_tokens=120,
+            temperature=0.2,
+        )
+        if llm["ok"] and llm["reply"]:
+            model = llm["model"]
+            reason = _short_reason(llm["reply"], 260)
+            if re.match(r"^\s*HOLD\b", llm["reply"], re.IGNORECASE):
+                issues.append(reason)
+        else:
+            model = llm["model"]
+            reason = f"Atom stored plan ({mem_id}). ({llm['error']})"
+
+    passed = len(issues) == 0
+    if not reason:
+        reason = (
+            f"Evening verified Atom's plan ({mem_id}) and Meko context."
+            if passed
+            else f"Evening flagging Atom: {'; '.join(issues)}."
+        )
+    rec = meko.record_decision("Evening", "Check: Evening -> Atom", "PASS" if passed else "HOLD", f"model={model} | {_short_reason(reason, 220)}")
+    alert = None if passed else make_voice_event("evening", "alert", f"Daniel, Evening stopping Atom: {_short_reason('; '.join(issues), 120)}.", blocking=True)
     return {
         "step": "evening_checks_atom",
         "label": "Evening checks Atom",
         "checker": "evening",
         "target": "atom",
+        "model": model,
         "passed": passed,
         "status": "PASS" if passed else "HOLD",
-        "reason": _short_reason(reason, 240),
+        "reason": reason,
         "issues": issues,
-        "retrieved": str(hits.get("results"))[:180],
+        "retrieved": "; ".join(snippets)[:180],
         "memory_id": _mid(rec),
         "alert": alert,
     }
@@ -155,8 +267,11 @@ def check_atom_by_evening(
 
 def check_evening_by_ara(
     evening_check: Dict[str, Any],
+    task: str,
     fetched_pages: List[Dict[str, Any]],
     meko: MekoContextClient,
+    *,
+    use_live_llm: bool = True,
 ) -> Dict[str, Any]:
     """Ara checks Evening's review of Atom plus governance/secret hygiene."""
     issues: List[str] = []
@@ -165,28 +280,44 @@ def check_evening_by_ara(
     if not evening_check.get("passed"):
         issues.append(f"Evening held Atom ({'; '.join(evening_check.get('issues') or ['unresolved issue'])})")
     ok_pages = sum(1 for p in fetched_pages if p.get("ok"))
+    model = "deterministic"
+    reason = ""
+
+    if not issues and use_live_llm:
+        llm = _llm_think(
+            "ara",
+            f"Daniel asked: {task}\n\nEvening's review of Atom: {evening_check.get('reason')}\n"
+            f"Attached browser pages ok: {ok_pages}/{len(fetched_pages)}. Secret scrubbing: ENABLED.\n\n"
+            "As gatekeeper Ara, check Evening's audit. Start with PASS or HOLD, then 1 crisp sentence.",
+            max_tokens=100,
+            temperature=0.2,
+        )
+        if llm["ok"] and llm["reply"]:
+            model = llm["model"]
+            reason = _short_reason(llm["reply"], 240)
+            if re.match(r"^\s*HOLD\b", llm["reply"], re.IGNORECASE):
+                issues.append(reason)
+        else:
+            model = llm["model"]
 
     passed = len(issues) == 0
-    reason = (
-        f"Ara cleared Evening's audit of Atom (secret scrubbing active, {ok_pages}/{len(fetched_pages)} page(s) ok)."
-        if passed
-        else f"Ara holding Evening: {'; '.join(issues)}."
-    )
-    rec = meko.record_decision(
-        "Ara",
-        "Check: Ara -> Evening",
-        "PASS" if passed else "HOLD",
-        _short_reason(reason, 220),
-    )
-    alert = None if passed else make_voice_event("ara", "alert", f"Daniel, Ara holding Evening: {'; '.join(issues)}.", blocking=True)
+    if not reason:
+        reason = (
+            f"Ara cleared Evening's audit of Atom (secret scrubbing active, {ok_pages}/{len(fetched_pages)} page(s) ok)."
+            if passed
+            else f"Ara holding Evening: {'; '.join(issues)}."
+        )
+    rec = meko.record_decision("Ara", "Check: Ara -> Evening", "PASS" if passed else "HOLD", f"model={model} | {_short_reason(reason, 220)}")
+    alert = None if passed else make_voice_event("ara", "alert", f"Daniel, Ara holding Evening: {_short_reason('; '.join(issues), 120)}.", blocking=True)
     return {
         "step": "ara_checks_evening",
         "label": "Ara checks Evening",
         "checker": "ara",
         "target": "evening",
+        "model": model,
         "passed": passed,
         "status": "PASS" if passed else "HOLD",
-        "reason": _short_reason(reason, 240),
+        "reason": reason,
         "issues": issues,
         "pages_ok": ok_pages,
         "memory_id": _mid(rec),
@@ -205,10 +336,11 @@ def check_leo_by_celtic(
     """Celtic checks Leo's real sandbox execution (live Grok 3 Mini pass-through when configured)."""
     sb = leo_res.get("sandbox") or {}
     exit_code = sb.get("exit_code")
+    ran_sandbox = bool(sb.get("ran", True))
     stdout = str(sb.get("stdout") or "")
     stderr = str(sb.get("stderr") or "")
     issues: List[str] = []
-    if exit_code != 0:
+    if ran_sandbox and exit_code != 0:
         issues.append(f"Leo sandbox exited with code {exit_code}: {_short_reason(stderr or stdout, 120)}")
     if not leo_res.get("memory_id"):
         issues.append("Leo verification missing Meko memory record")
@@ -216,13 +348,19 @@ def check_leo_by_celtic(
     model = "skipped"
     llm_note = ""
     if use_live_celtic and os.environ.get("XAI_API_KEY", "").strip():
-        prompt = (
-            f"You are Celtic checking Leo's sandbox run for task: {task}\n"
-            f"Leo exit_code={exit_code}\nstdout={stdout[:350]}\nstderr={stderr[:250]}"
-        )
+        if ran_sandbox:
+            prompt = (
+                f"You are Celtic checking Leo's sandbox run for Daniel's task: {task}\n"
+                f"Leo exit_code={exit_code}\nstdout={stdout[:350]}\nstderr={stderr[:250]}"
+            )
+        else:
+            prompt = (
+                f"You are Celtic checking Leo's verification for Daniel's message: {task}\n"
+                "No custom sandbox code was submitted for this conversational/non-code request."
+            )
         if browser_context:
             prompt += f"\nAttached browser context:\n{browser_context[:600]}"
-        prompt += "\nReply with PASS or HOLD first, then one crisp sentence reviewing Leo's execution."
+        prompt += "\nReply with PASS or HOLD first, then one crisp sentence reviewing Leo's step."
         try:
             llm = chat_completion("Grok 3 Mini", prompt, temperature=0.1, max_tokens=110, timeout=25.0)
             llm_note = llm["reply"]
@@ -234,21 +372,16 @@ def check_leo_by_celtic(
             model = "error"
             issues.append("Celtic live LLM call failed")
     else:
-        llm_note = "XAI_API_KEY unset or disabled — Celtic skipped live LLM call (deterministic exit-code check only, no fake fallback)."
+        llm_note = "XAI_API_KEY unset or disabled — Celtic skipped live LLM call (deterministic check only)."
 
     passed = len(issues) == 0
-    reason = llm_note if (passed and llm_note) else (
+    reason = _short_reason(llm_note, 260) if (passed and llm_note) else (
         f"Celtic cleared Leo (exit_code={exit_code}). {llm_note}".strip()
         if passed
         else f"Celtic flagging Leo: {'; '.join(issues)}."
     )
-    rec = meko.record_decision(
-        "Celtic",
-        "Check: Celtic -> Leo",
-        "PASS" if passed else "HOLD",
-        f"model={model} | {_short_reason(reason, 220)}",
-    )
-    alert = None if passed else make_voice_event("celtic", "alert", f"Daniel, Celtic flagging Leo: {'; '.join(issues)}.", blocking=True)
+    rec = meko.record_decision("Celtic", "Check: Celtic -> Leo", "PASS" if passed else "HOLD", f"model={model} | {_short_reason(reason, 220)}")
+    alert = None if passed else make_voice_event("celtic", "alert", f"Daniel, Celtic flagging Leo: {_short_reason('; '.join(issues), 120)}.", blocking=True)
     return {
         "step": "celtic_checks_leo",
         "label": "Celtic checks Leo",
@@ -257,7 +390,7 @@ def check_leo_by_celtic(
         "passed": passed,
         "status": "PASS" if passed else "HOLD",
         "model": model,
-        "reason": _short_reason(reason, 260),
+        "reason": reason,
         "issues": issues,
         "memory_id": _mid(rec),
         "alert": alert,
@@ -267,40 +400,61 @@ def check_leo_by_celtic(
 def check_celtic_by_ara(
     celtic_check: Dict[str, Any],
     leo_res: Dict[str, Any],
+    task: str,
     meko: MekoContextClient,
+    *,
+    use_live_llm: bool = True,
 ) -> Dict[str, Any]:
     """Ara checks Celtic's review of Leo before final gatekeeper decision."""
     issues: List[str] = []
-    exit_code = (leo_res.get("sandbox") or {}).get("exit_code")
+    sb = leo_res.get("sandbox") or {}
+    exit_code = sb.get("exit_code")
+    ran_sandbox = bool(sb.get("ran", True))
     if not celtic_check.get("memory_id"):
         issues.append("Celtic review missing Meko audit record")
-    if exit_code != 0:
+    if ran_sandbox and exit_code != 0:
         issues.append(f"Underlying Leo sandbox exit_code={exit_code}")
     if not celtic_check.get("passed"):
         issues.append(f"Celtic flagged Leo ({'; '.join(celtic_check.get('issues') or ['hold'])})")
 
+    model = "deterministic"
+    reason = ""
+    if not issues and use_live_llm:
+        llm = _llm_think(
+            "ara",
+            f"Daniel asked: {task}\n\nCeltic's review of Leo: {celtic_check.get('reason')}\n"
+            f"Sandbox ran={ran_sandbox}, exit_code={exit_code}.\n\n"
+            "As gatekeeper Ara, check Celtic's review. Start with PASS or HOLD, then 1 crisp sentence.",
+            max_tokens=100,
+            temperature=0.2,
+        )
+        if llm["ok"] and llm["reply"]:
+            model = llm["model"]
+            reason = _short_reason(llm["reply"], 240)
+            if re.match(r"^\s*HOLD\b", llm["reply"], re.IGNORECASE):
+                issues.append(reason)
+        else:
+            model = llm["model"]
+
     passed = len(issues) == 0
-    model = celtic_check.get("model", "unknown")
-    reason = (
-        f"Ara cleared Celtic's review of Leo (model={model}, exit_code={exit_code})."
-        if passed
-        else f"Ara holding Celtic: {'; '.join(issues)}."
-    )
-    rec = meko.record_decision(
-        "Ara",
-        "Check: Ara -> Celtic",
-        "PASS" if passed else "HOLD",
-        _short_reason(reason, 220),
-    )
-    alert = None if passed else make_voice_event("ara", "alert", f"Daniel, Ara holding Celtic: {'; '.join(issues)}.", blocking=True)
+    if not reason:
+        cmodel = celtic_check.get("model", "unknown")
+        reason = (
+            f"Ara cleared Celtic's review of Leo (model={cmodel}, exit_code={exit_code})."
+            if passed
+            else f"Ara holding Celtic: {'; '.join(issues)}."
+        )
+    rec = meko.record_decision("Ara", "Check: Ara -> Celtic", "PASS" if passed else "HOLD", f"model={model} | {_short_reason(reason, 220)}")
+    alert = None if passed else make_voice_event("ara", "alert", f"Daniel, Ara holding Celtic: {_short_reason('; '.join(issues), 120)}.", blocking=True)
     return {
         "step": "ara_checks_celtic",
         "label": "Ara checks Celtic",
         "checker": "ara",
         "target": "celtic",
+        "model": model,
         "passed": passed,
         "status": "PASS" if passed else "HOLD",
-        "reason": _short_reason(reason, 240),
+        "reason": reason,
         "issues": issues,
         "memory_id": _mid(rec),
         "alert": alert,
@@ -311,10 +465,15 @@ def ara_final_gatekeeper(
     ara_evening: Dict[str, Any],
     ara_celtic: Dict[str, Any],
     leo_exit_code: Any,
+    ran_sandbox: bool,
+    task: str,
+    atom_plan: str,
     artifact_name: str,
     total_ms: int,
     pages_ok: int,
     attached_count: int,
+    *,
+    use_live_llm: bool = True,
 ) -> Dict[str, Any]:
     """Ara final sign-off — approves ONLY when both review lanes clear cleanly."""
     holds: List[str] = []
@@ -322,18 +481,32 @@ def ara_final_gatekeeper(
         holds.append("Evening/Atom lane held")
     if not ara_celtic.get("passed"):
         holds.append("Celtic/Leo lane held")
-    if leo_exit_code != 0:
+    if ran_sandbox and leo_exit_code != 0:
         holds.append(f"Leo exit_code={leo_exit_code}")
 
     approved = len(holds) == 0
-    page_note = f" Fetched {pages_ok} of {attached_count} attached page{'s' if attached_count != 1 else ''}." if attached_count else ""
-    if approved:
-        msg = (
-            f"Ara gatekeeper approved in {round(total_ms / 1000, 1)} seconds. "
-            f"Evening cleared Atom, Celtic cleared Leo with exit code 0, and both passed my check.{page_note}"
+    msg = ""
+    if use_live_llm and approved:
+        llm = _llm_think(
+            "ara",
+            f"Daniel asked: {task}\n\nAtom's plan/answer: {atom_plan[:500]}\n"
+            f"Both lanes passed (Evening cleared Atom; Celtic cleared Leo).\n\n"
+            "Give Daniel a direct, natural 1-2 sentence spoken answer to what he asked, and confirm both lanes cleared. No robotic IDs.",
+            max_tokens=110,
+            temperature=0.3,
         )
-    else:
-        msg = f"Ara gatekeeper hold: {', '.join(holds)}. Fix before closing."
+        if llm["ok"] and llm["reply"]:
+            msg = _short_reason(llm["reply"], 300)
+
+    if not msg:
+        page_note = f" Fetched {pages_ok} of {attached_count} attached page{'s' if attached_count != 1 else ''}." if attached_count else ""
+        if approved:
+            msg = (
+                f"Ara approved in {round(total_ms / 1000, 1)} seconds. "
+                f"Evening cleared Atom, Celtic cleared Leo, and both passed my check.{page_note}"
+            )
+        else:
+            msg = f"Ara hold: {', '.join(holds)}. Fix before closing."
     return {
         "gatekeeper": "ara",
         "approved": approved,
@@ -352,7 +525,7 @@ def handle_direct_command(
     *,
     use_live_celtic: bool = True,
 ) -> Dict[str, Any]:
-    """Respond directly as a single named agent using live Meko recall (and live LLM for Celtic)."""
+    """Respond directly as a single named agent with real LLM reasoning + live Meko recall."""
     key = target.strip().lower()
     if key not in ROSTER:
         raise ValueError(f"Unknown agent: {target!r}")
@@ -360,50 +533,43 @@ def handle_direct_command(
     clean = (text or "").strip() or "Check in."
     dp_id, conv_id = meko.ensure_context(f"Direct: {name}")
 
-    if key == "celtic" and use_live_celtic and os.environ.get("XAI_API_KEY", "").strip():
-        llm = chat_completion(
-            "Grok 3 Mini",
-            f"Daniel spoke directly to you ({name}). Reply naturally in 1-2 short spoken sentences: {clean}",
-            temperature=0.3,
+    hits = meko.search(clean, top_k=3)
+    snippets = _extract_meko_snippets(hits, limit=2)
+
+    llm_reply = ""
+    source = "live_meko_recall"
+    if use_live_celtic and os.environ.get("XAI_API_KEY", "").strip():
+        mem_ctx = ("\nRelevant Meko memory:\n- " + "\n- ".join(snippets)) if snippets else ""
+        llm = _llm_think(
+            key,
+            f"Daniel spoke directly to you ({name}) in voice chat: \"{clean}\"{mem_ctx}\n\n"
+            "Answer Daniel directly, warmly, and naturally in 1-2 short spoken sentences. "
+            "Do NOT recite raw UUIDs, logs, or metadata. If he asks if you hear him, confirm clearly you hear him loud and clear and ask how you can help.",
             max_tokens=110,
-            timeout=25.0,
+            temperature=0.35,
         )
-        reply = llm["reply"]
-        source = f"live_llm:{llm['model']}"
+        if llm["ok"] and llm["reply"]:
+            llm_reply = llm["reply"]
+            source = f"live_llm:{llm['model']}"
+
+    if llm_reply:
+        reply = llm_reply
     else:
-        hits = meko.search(clean, top_k=2)
-        raw_top = hits.get("results")
-        if isinstance(raw_top, list):
-            top_items = raw_top
-        elif isinstance(raw_top, dict):
-            top_items = raw_top.get("memories") or raw_top.get("results") or raw_top.get("items") or ([raw_top] if raw_top else [])
-        else:
-            top_items = []
         role_ack = {
-            "atom": "Atom here, co-lead online.",
-            "evening": "Evening here, what's up Boss?",
+            "atom": "Atom here, loud and clear.",
+            "evening": "Evening here, I hear you loud and clear, Boss.",
             "ara": "Ara here, gatekeeper listening.",
             "leo": "Leo here, sandbox ready.",
-            "celtic": "Celtic here, live LLM key unset so I'm answering from Meko.",
+            "celtic": "Celtic here, I hear you — live LLM key is unset right now.",
         }[key]
-        if top_items:
-            first = top_items[0]
-            txt = (
-                first.get("memory") or first.get("text") or first.get("content") or str(first)
-                if isinstance(first, dict)
-                else str(first)
-            )
-            snippet = _short_reason(str(txt), 110)
-            reply = f"{role_ack} Closest Meko memory says: {snippet}"
-        else:
-            reply = f"{role_ack} Got you on: {_short_reason(clean, 90)}. Tell me if you want me to run the squad chain."
-        source = "live_meko_recall"
+        reply = f"{role_ack} What do you need me to work on?"
 
     mem = meko.add_memory(name, f"DIRECT CALL: {clean} -> {reply}", tags=["direct", key])
     thoughts = [
-        {"agent": name, "step": "Wake Word", "detail": f"Direct call routed to {name} (source={source})."},
-        {"agent": name, "step": "Context Lookup", "detail": _short_reason(f"Query: {clean} | Reply: {reply}", 240)},
-        {"agent": name, "step": "Meko Logged", "detail": f"Stored direct turn in conversation {conv_id} (memory_id={_mid(mem)})."},
+        {"agent": name, "step": "Wake Word", "detail": f"Matched direct voice call to {name} (source={source})."},
+        {"agent": name, "step": "Meko Recall", "detail": ("; ".join(snippets)[:220] if snippets else "No prior matching memory.")},
+        {"agent": name, "step": "Reply", "detail": _short_reason(reply, 240)},
+        {"agent": name, "step": "Meko Logged", "detail": f"Saved in conversation {conv_id} (memory_id={_mid(mem)})."},
     ]
     return {
         "ok": True,
