@@ -42,6 +42,16 @@ Supervisor & Final Gatekeeper:  Ara reconciles BOTH lanes — cheers clean wins,
 | **Innovation (15%)** | 2-lane parallel peer-review hierarchy with Ara as supervisor/mentor/advisor/gatekeeper, secret scrubbing, live browser automation, and hands-free cloned voices. |
 | **Presentation (10%)** | Live desktop studio, unlisted demo video (`https://youtu.be/SGY3YiU-7rA`), 6-slide presentation deck, and traceable audit receipts. |
 
+## Before vs. After (Measured Live — `BENCHMARK_REPORT.md` & `AUDITABILITY_REPORT.md`)
+| Metric | Baseline (No Meko / Full Corpus) | Triad Studio v3.3 + Live Meko | Delta |
+|---|---:|---:|---:|
+| **Input / Prompt Tokens (12 paired tasks)** | `94,977` | **`6,226`** | **`-93.4%`** |
+| **Total Tokens (Prompt + Output)** | `95,403` | **`6,671`** | **`-93.0%`** |
+| **Answer Accuracy (noisy 380+ log pack)** | `12 / 12` | `8 / 12` *(see `BENCHMARK_REPORT.md`)* | Curated pack recommended |
+| **Secret Leaks to Shared Memory** | Unscrubbed | **`0` (`leaked=False`)** | Redacted pre-write |
+| **Unapproved / Broken-Build Passes** | Rubber-stamped | **`0` (`HOLD` on `exit_code != 0` & `**HOLD**`)** | Hard gate enforced |
+| **Audit Traceability** | Black-box chat | **6 hop `memory_id`s + `Swarm_Audit_*.md` + SHA-256 ledger** | `<2 min` judge review |
+
 ## Quickstart
 
 ```powershell
