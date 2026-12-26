@@ -21,6 +21,7 @@ from engine.providers import chat_completion
 from meko_context import MekoContextClient, scrub_secrets
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
 from skills_registry import load_catalog
+from smart_router_guard import SmartRouterGuard
 from swarm_orchestrator import _extract_meko_snippets, _is_hold_reply, build_headcount, handle_direct_command, parse_command
 from voicebox_bridge import normalize_wav_exact_30s
 
@@ -258,6 +259,43 @@ class TestTriadMekoV2(unittest.TestCase):
         }
         snips = _extract_meko_snippets(hits, limit=2, exclude_conversation_id="conv-now")
         self.assertEqual(snips, ["codified contextcon_demo rule"])
+
+    def test_smart_router_guard_ast_math_verdict_and_routing(self) -> None:
+        import ast as _ast
+
+        guard_src = (ROOT / "smart_router_guard.py").read_text(encoding="utf-8")
+        tree = _ast.parse(guard_src)
+        forbidden = [
+            n.func.id
+            for n in _ast.walk(tree)
+            if isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name) and n.func.id in ("eval", "compile", "exec")
+        ]
+        self.assertEqual(forbidden, [], f"Forbidden calls found: {forbidden}")
+
+        g = SmartRouterGuard(groq_rate=2.0, groq_capacity=2.0)
+        # Single-line PASS + exact arithmetic
+        c1 = g.create_evidence_contract({"math_expr": "17*4+3"}, {"ran": True, "exit_code": 0, "stdout": "71"}, "PASS: 71")
+        self.assertEqual(c1["verified_math"], 71)
+        self.assertEqual(c1["final_decision"], "APPROVED")
+        # AST escape blocked & float preserved
+        bv, bs = g.safe_eval_math("().__class__.__bases__[0].__subclasses__()")
+        self.assertIsNone(bv)
+        self.assertTrue(bs.startswith("math_error:"))
+        fv, fs = g.safe_eval_math("10 / 4")
+        self.assertEqual((fv, fs), (2.5, "verified"))
+        # Markdown HOLD variants + unclosed fence
+        for bad_out in ("**HOLD** — missing tests", "> _HOLD_ wait", "### HOLD: nope", "PASS: ok\n```python\ndef x():"):
+            self.assertEqual(g.create_evidence_contract({}, {"ran": False}, bad_out)["final_decision"], "HOLD")
+        # Track B exit_code=1 overrides fake reviewer PASS
+        c_crash = g.create_evidence_contract({}, {"ran": True, "exit_code": 1}, "PASS: looks good!")
+        self.assertEqual(c_crash["final_decision"], "HOLD")
+        # Smart router: trivial->local, math/code->never local, burst->grok-4.20, retry->grok-4.7
+        self.assertEqual(g.route("say hi", "t1")["model"], "llama3.2:1b-local")
+        self.assertEqual(g.route("Compute 4 failed logins + reset + $1 tx score", "t2", prefer_free_groq=True)["model"], "groq:openai/gpt-oss-120b")
+        self.assertEqual(g.route("Review python def foo(): pass", "t3", prefer_free_groq=True)["model"], "groq:openai/gpt-oss-120b")
+        self.assertEqual(g.route("Review python def bar(): pass", "t4", prefer_free_groq=True)["model"], "grok-4.20-0309-non-reasoning")
+        g.record_failure("t4")
+        self.assertEqual(g.route("Review python def bar(): pass", "t4", prefer_free_groq=True)["model"], "grok-4.7-deep")
 
     def test_browser_engine_status_and_safety(self) -> None:
         st = be.engine_status()

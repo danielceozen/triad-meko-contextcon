@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 from engine.providers import chat_completion
 from meko_context import MekoContextClient, scrub_secrets
 import mongo_memory
+from smart_router_guard import DEFAULT_GUARD, SmartRouterGuard
 
 ROOT = Path(__file__).resolve().parent
 AGENTS_CFG_PATH = ROOT / "config" / "agents.json"
@@ -111,6 +112,8 @@ def _groq_chat(agent_key: str, prompt: str, *, max_tokens: int = 180, temperatur
     ]
     if not keys:
         return {"ok": False, "model": "groq_unset", "reply": "", "error": f"{ak}_GROQ_KEY_1/2 unset."}
+    if not DEFAULT_GUARD.groq_bucket.consume():
+        return {"ok": False, "model": "groq_rate_guarded", "reply": "", "error": "Groq token-bucket guard throttled burst to prevent HTTP 429."}
 
     model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
     sys_prompt = _load_system_prompt(agent_key)
@@ -368,8 +371,9 @@ def _short_reason(text: str, max_len: int = 180) -> str:
 
 
 def _is_hold_reply(text: str) -> bool:
-    """Detect a HOLD verdict even when wrapped in Markdown (**HOLD**, _HOLD_, ### HOLD, > HOLD)."""
-    return bool(re.match(r"^\s*(?:[*_`>#\-\u2022\s]+)*HOLD(?![A-Za-z])", str(text or ""), re.IGNORECASE))
+    """Detect a HOLD/FAIL verdict even when wrapped in Markdown (**HOLD**, _HOLD_, ### HOLD, > HOLD)."""
+    verdict, _ = SmartRouterGuard.extract_verdict(text)
+    return verdict in ("HOLD", "FAIL")
 
 
 def _extract_meko_snippets(
