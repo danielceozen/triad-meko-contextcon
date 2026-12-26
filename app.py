@@ -330,7 +330,7 @@ print("2 ** 10 =", 2 ** 10)</textarea>
         </div>
         <div class="composer-bar">
           <div class="grp">
-            <button id="micBtn" onclick="toggleMic()">&#127908; Speak</button>
+            <button id="micBtn" onclick="toggleMic()">&#127908; Hands-Free</button>
             <button onclick="pasteTask()">Paste</button>
             <select id="composerMode" title="Execution mode">
               <option value="smart">Smart Squad Chain</option>
@@ -342,7 +342,7 @@ print("2 ** 10 =", 2 ** 10)</textarea>
           <div class="grp">
             <label><input type="checkbox" id="swarmCeltic" checked /> Live Celtic</label>
             <label><input type="checkbox" id="speakBack" checked /> Voices ON</label>
-            <label><input type="checkbox" id="autoRunMic" /> Auto-run</label>
+            <label><input type="checkbox" id="autoRunMic" checked /> Auto-send</label>
           </div>
         </div>
       </div>
@@ -442,18 +442,26 @@ document.getElementById('swarmTask').addEventListener('keydown', (e) => {
 });
 
 // =========================================================================
-// Continuous Mic Input (ZERO 3-4 word cutoff, pure 16kHz PCM WAV for Whisper)
-//   - Electron desktop: native WebAudio 16kHz mono 16-bit WAV -> Voicebox /api/transcribe
-//   - Chrome/Edge: continuous Web Speech API with auto-restart (falls back to WAV Whisper)
+// Hands-Free VAD Mic Input (Click ONCE -> Talk -> Auto-Transcribes & Auto-Sends!)
+//   - Keeps a pre-roll buffer so your first word is never clipped
+//   - Waits 1.4s of real silence before cutting the utterance (NO 3-4 word cutoff)
+//   - Stays armed across turns; auto-pauses while an agent is speaking (no echo loop)
+//   - Encodes native 16kHz mono 16-bit PCM WAV for Voicebox Whisper (/api/transcribe)
 // =========================================================================
 let recognition = null, micDesired = false, micMode = 'idle';
-let mediaStream = null, audioCtx = null, scriptNode = null, pcmChunks = [], pcmSampleRate = 48000;
+let mediaStream = null, audioCtx = null, scriptNode = null, pcmSampleRate = 48000;
+let preRollChunks = [], utteranceChunks = [], vadSpeaking = false, vadSilenceMs = 0, vadSpeechMs = 0;
+let vadBusyTranscribing = false;
 let speechPrefix = '', speechCommitted = '';
+const VAD_THRESHOLD = 0.018;      // RMS speech energy threshold
+const VAD_END_SILENCE_MS = 1400;  // Pause before auto-sending utterance
+const VAD_MIN_SPEECH_MS = 350;    // Ignore tiny bumps/clicks
+const VAD_MAX_PRE_ROLL = 6;       // ~0.5s pre-roll so first word isn't clipped
 
 function setMicUI(active, label, cls) {
   const btn = document.getElementById('micBtn');
   const pill = document.getElementById('micState');
-  btn.innerHTML = active ? '&#9209; Stop' : '&#127908; Speak';
+  btn.innerHTML = active ? '&#9209; Mic ON' : '&#127908; Hands-Free';
   btn.className = active ? 'listening' : '';
   pill.innerHTML = `<span class="dot"></span>${esc(label)}`;
   pill.className = 'pill ' + (cls || 'ok');
@@ -484,16 +492,12 @@ function encodeWav16k(chunks, srcRate) {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-async function stopAndTranscribeWav() {
-  try { if (scriptNode) scriptNode.disconnect(); } catch (_) {}
-  try { if (audioCtx) await audioCtx.close(); } catch (_) {}
-  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
-  scriptNode = null; audioCtx = null;
-  const chunks = pcmChunks; pcmChunks = [];
-  if (!chunks.length) { micMode = 'idle'; setMicUI(false, 'No audio', 'warn'); return; }
+async function flushUtteranceToWhisper(chunks) {
+  if (!chunks.length || vadBusyTranscribing) return;
   const wavBlob = encodeWav16k(chunks, pcmSampleRate);
-  if (wavBlob.size < 2000) { micMode = 'idle'; setMicUI(false, 'Too short', 'warn'); return; }
-  setMicUI(false, 'Transcribing...', 'warn');
+  if (wavBlob.size < 4000) return;
+  vadBusyTranscribing = true;
+  setMicUI(micDesired, 'Transcribing...', 'warn');
   try {
     const resp = await fetch('/api/transcribe', {
       method: 'POST',
@@ -501,41 +505,98 @@ async function stopAndTranscribeWav() {
       body: wavBlob,
     });
     const data = await resp.json();
-    if (data.ok && data.text) {
+    const txt = (data.text || '').trim();
+    if (data.ok && txt && !/^(you|thank you\.?|thanks\.?)$/i.test(txt)) {
       const box = document.getElementById('swarmTask');
-      box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + data.text.trim();
-      syncUrlsFromComposer(true);
-      setMicUI(false, 'Whisper OK', 'ok');
-      if (document.getElementById('autoRunMic').checked) runComposer();
-    } else {
-      const msg = data.error || 'No speech heard';
-      setMicUI(false, 'STT: ' + msg.slice(0, 26), 'err');
+      if (document.getElementById('autoRunMic').checked) {
+        box.value = txt;
+        syncUrlsFromComposer(true);
+        setMicUI(micDesired, 'Sent: ' + txt.slice(0, 22), 'ok');
+        await runComposer();
+      } else {
+        box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + txt;
+        syncUrlsFromComposer(true);
+        setMicUI(micDesired, 'Whisper OK', 'ok');
+      }
+    } else if (!data.ok) {
+      const msg = data.error || 'STT failed';
+      setMicUI(micDesired, 'STT: ' + msg.slice(0, 22), 'err');
       addFeedNote('Speech-to-Text Error', msg);
+    } else if (micDesired) {
+      setMicUI(true, 'Listening (hands-free)...', 'ok');
     }
   } catch (e) {
-    setMicUI(false, 'STT failed', 'err');
+    setMicUI(micDesired, 'STT failed', 'err');
     addFeedNote('Speech-to-Text Error', String(e));
+  } finally {
+    vadBusyTranscribing = false;
+    if (micDesired) setMicUI(true, 'Listening (hands-free)...', 'ok');
   }
-  micMode = 'idle';
+}
+
+async function stopHandsFreeMic() {
+  const leftover = vadSpeaking ? utteranceChunks : [];
+  vadSpeaking = false; utteranceChunks = []; preRollChunks = []; vadSilenceMs = 0; vadSpeechMs = 0;
+  try { if (scriptNode) scriptNode.disconnect(); } catch (_) {}
+  try { if (audioCtx) await audioCtx.close(); } catch (_) {}
+  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+  scriptNode = null; audioCtx = null; micMode = 'idle';
+  if (leftover.length) await flushUtteranceToWhisper(leftover);
+  setMicUI(false, 'Mic ready', 'ok');
 }
 
 async function startLocalRecorderMic() {
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     pcmSampleRate = audioCtx.sampleRate || 48000;
-    pcmChunks = [];
+    preRollChunks = []; utteranceChunks = []; vadSpeaking = false; vadSilenceMs = 0; vadSpeechMs = 0;
     const src = audioCtx.createMediaStreamSource(mediaStream);
     scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+    const frameMs = (4096 / pcmSampleRate) * 1000;
     scriptNode.onaudioprocess = (ev) => {
-      if (!micDesired) return;
-      pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+      if (!micDesired || vadBusyTranscribing || speechBusy) {
+        if (vadSpeaking) { vadSpeaking = false; utteranceChunks = []; vadSilenceMs = 0; vadSpeechMs = 0; }
+        return;
+      }
+      const chunk = new Float32Array(ev.inputBuffer.getChannelData(0));
+      let sum = 0;
+      for (let i = 0; i < chunk.length; i++) sum += chunk[i] * chunk[i];
+      const rms = Math.sqrt(sum / chunk.length);
+
+      if (!vadSpeaking) {
+        preRollChunks.push(chunk);
+        if (preRollChunks.length > VAD_MAX_PRE_ROLL) preRollChunks.shift();
+        if (rms >= VAD_THRESHOLD) {
+          vadSpeaking = true;
+          vadSilenceMs = 0;
+          vadSpeechMs = frameMs;
+          utteranceChunks = preRollChunks.slice();
+          preRollChunks = [];
+          setMicUI(true, 'Hearing you...', 'warn');
+        }
+      } else {
+        utteranceChunks.push(chunk);
+        if (rms >= VAD_THRESHOLD) {
+          vadSilenceMs = 0;
+          vadSpeechMs += frameMs;
+        } else {
+          vadSilenceMs += frameMs;
+          if (vadSilenceMs >= VAD_END_SILENCE_MS) {
+            const done = utteranceChunks;
+            const spokeMs = vadSpeechMs;
+            vadSpeaking = false; utteranceChunks = []; vadSilenceMs = 0; vadSpeechMs = 0;
+            if (spokeMs >= VAD_MIN_SPEECH_MS) flushUtteranceToWhisper(done);
+            else setMicUI(true, 'Listening (hands-free)...', 'ok');
+          }
+        }
+      }
     };
     src.connect(scriptNode);
     scriptNode.connect(audioCtx.destination);
     micMode = 'local';
     micDesired = true;
-    setMicUI(true, 'Recording... Stop when done', 'ok');
+    setMicUI(true, 'Listening (hands-free)...', 'ok');
   } catch (e) {
     micDesired = false; micMode = 'idle';
     setMicUI(false, 'Mic denied', 'err');
@@ -592,7 +653,7 @@ function startWebSpeechContinuous() {
 function toggleMic() {
   if (micDesired) {
     micDesired = false;
-    if (micMode === 'local') stopAndTranscribeWav();
+    if (micMode === 'local') stopHandsFreeMic();
     else if (micMode === 'webspeech' && recognition) recognition.stop();
     else setMicUI(false, 'Mic ready', 'ok');
     return;
