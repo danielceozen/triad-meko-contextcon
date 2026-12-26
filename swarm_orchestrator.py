@@ -125,27 +125,39 @@ def _groq_chat(agent_key: str, prompt: str, *, max_tokens: int = 180, temperatur
     }
     last_err = ""
     for idx, key in enumerate(keys, 1):
-        try:
-            req = urllib.request.Request(
-                "https://api.groq.com/openai/v1/chat/completions",
-                data=json.dumps(payload).encode("utf-8"),
-                headers={
-                    "Authorization": f"Bearer {key}",
-                    "Content-Type": "application/json",
-                    "User-Agent": "TriadStudio/3.2",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=25.0) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            reply = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
-            if reply:
-                return {"ok": True, "model": f"groq:{model}#{idx}", "reply": reply, "error": ""}
-            last_err = f"key#{idx} empty reply"
-        except urllib.error.HTTPError as e:
-            last_err = f"key#{idx} HTTP {e.code}"
-        except Exception as e:
-            last_err = f"key#{idx} {scrub_secrets(str(e))[:90]}"
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={
+                        "Authorization": f"Bearer {key}",
+                        "Content-Type": "application/json",
+                        "User-Agent": "TriadStudio/3.2",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=25.0) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                reply = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+                if reply:
+                    return {"ok": True, "model": f"groq:{model}#{idx}", "reply": reply, "error": ""}
+                last_err = f"key#{idx} empty reply"
+                break
+            except urllib.error.HTTPError as e:
+                last_err = f"key#{idx} HTTP {e.code}"
+                if e.code in (429, 500, 502, 503, 504) and attempt == 0:
+                    import time
+                    time.sleep(0.8)
+                    continue
+                break
+            except Exception as e:
+                last_err = f"key#{idx} {scrub_secrets(str(e))[:90]}"
+                if attempt == 0:
+                    import time
+                    time.sleep(0.4)
+                    continue
+                break
     return {"ok": False, "model": "groq_err", "reply": "", "error": last_err}
 
 
@@ -183,17 +195,82 @@ def _ollama_chat(agent_key: str, prompt: str, *, max_tokens: int = 160, temperat
         return {"ok": False, "model": "local_offline", "reply": "", "error": f"Local Ollama unavailable ({scrub_secrets(str(e))[:120]})"}
 
 
+def _squad_xai_chat(agent_key: str, prompt: str, *, max_tokens: int = 500, temperature: float = 0.25) -> Dict[str, Any]:
+    """Call xAI using SQUAD_XAI_API_KEY (separate from Celtic's XAI_API_KEY) with grok-4.7 by default."""
+    import urllib.error
+    import urllib.request
+
+    key = os.environ.get("SQUAD_XAI_API_KEY", "").strip()
+    if not key:
+        return {"ok": False, "model": "squad_xai_unset", "reply": "", "error": "SQUAD_XAI_API_KEY unset."}
+
+    model = os.environ.get("SQUAD_XAI_MODEL", "grok-4.20-0309-non-reasoning").strip() or "grok-4.20-0309-non-reasoning"
+    sys_prompt = _load_system_prompt(agent_key)
+    payload = {
+        "model": model,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": scrub_secrets(prompt)},
+        ],
+    }
+    last_err = ""
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(
+                "https://api.x.ai/v1/chat/completions",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "TriadStudio/3.2",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=30.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            reply = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+            used_model = str(data.get("model") or model)
+            if reply:
+                return {"ok": True, "model": f"xai:{used_model}", "reply": reply, "error": ""}
+            last_err = "empty reply"
+            break
+        except urllib.error.HTTPError as e:
+            last_err = f"HTTP {e.code}"
+            if e.code in (429, 500, 502, 503, 504) and attempt == 0:
+                import time
+                time.sleep(0.8)
+                continue
+            break
+        except Exception as e:
+            last_err = scrub_secrets(str(e))[:90]
+            if attempt == 0:
+                import time
+                time.sleep(0.4)
+                continue
+            break
+    return {"ok": False, "model": "squad_xai_err", "reply": "", "error": last_err}
+
+
 def _llm_think(agent_key: str, prompt: str, *, max_tokens: int = 160, temperature: float = 0.25) -> Dict[str, Any]:
     """Strict routing rule:
-      - Celtic ONLY uses XAI_API_KEY (Grok 3 Mini verbatim pass_through).
-      - Atom, Evening, Ara, Leo each use their OWN 2 dedicated Groq keys (never xAI),
-        falling back to local Ollama only if their Groq keys are unset.
+      - Celtic ONLY uses XAI_API_KEY (verbatim pass_through config/identity_prompt.txt).
+      - Atom, Evening, Ara, Leo NEVER touch Celtic's XAI_API_KEY:
+          1. Separate SQUAD_XAI_API_KEY (default grok-4.7) when configured
+          2. Automatic failover to each agent's own 2 dedicated Groq keys
+          3. Local Ollama only if neither cloud key is configured
     """
     ak = agent_key.strip().lower()
     if ak != "celtic":
+        sx_res = _squad_xai_chat(ak, prompt, max_tokens=max_tokens, temperature=temperature)
+        if sx_res["ok"]:
+            return sx_res
         groq_res = _groq_chat(ak, prompt, max_tokens=max_tokens, temperature=temperature)
         if groq_res["ok"] or groq_res["model"] != "groq_unset":
             return groq_res
+        if sx_res["model"] != "squad_xai_unset":
+            return sx_res
         return _ollama_chat(ak, prompt, max_tokens=max_tokens, temperature=temperature)
     if not os.environ.get("XAI_API_KEY", "").strip():
         return {"ok": False, "model": "skipped", "reply": "", "error": "XAI_API_KEY unset (Celtic only; no fake fallback)."}
@@ -290,7 +367,19 @@ def _short_reason(text: str, max_len: int = 180) -> str:
     return clean if len(clean) <= max_len else clean[: max_len - 3].rstrip() + "..."
 
 
-def _extract_meko_snippets(hits: Dict[str, Any], limit: int = 3) -> List[str]:
+def _is_hold_reply(text: str) -> bool:
+    """Detect a HOLD verdict even when wrapped in Markdown (**HOLD**, _HOLD_, ### HOLD, > HOLD)."""
+    return bool(re.match(r"^\s*(?:[*_`>#\-\u2022\s]+)*HOLD(?![A-Za-z])", str(text or ""), re.IGNORECASE))
+
+
+def _extract_meko_snippets(
+    hits: Dict[str, Any],
+    limit: int = 3,
+    *,
+    max_chars: int = 420,
+    exclude_conversation_id: Optional[str] = None,
+    exclude_substrings: Optional[tuple[str, ...]] = None,
+) -> List[str]:
     raw_top = hits.get("results")
     if isinstance(raw_top, list):
         items = raw_top
@@ -299,12 +388,20 @@ def _extract_meko_snippets(hits: Dict[str, Any], limit: int = 3) -> List[str]:
     else:
         items = []
     out: List[str] = []
-    for item in items[:limit]:
+    for item in items:
         if isinstance(item, dict):
+            item_conv = str(item.get("conversation_id") or "")
+            if exclude_conversation_id and item_conv == exclude_conversation_id:
+                continue
             txt = item.get("memory") or item.get("text") or item.get("content") or str(item)
         else:
             txt = str(item)
-        out.append(_short_reason(str(txt), 140))
+        s = str(txt)
+        if exclude_substrings and any(sub in s for sub in exclude_substrings):
+            continue
+        out.append(_short_reason(s, max_chars))
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -328,28 +425,35 @@ def check_atom_by_evening(
         bad = [p.get("url", "?") for p in fetched_pages if not p.get("ok")]
         issues.append(f"Attached URL fetch error: {', '.join(bad[:2])}")
 
-    hits = meko.search(task, top_k=3)
-    snippets = _extract_meko_snippets(hits, limit=2)
+    hits = meko.search(task, top_k=6)
+    snippets = _extract_meko_snippets(
+        hits,
+        limit=3,
+        max_chars=420,
+        exclude_conversation_id=meko.conversation_id,
+    )
     model = "deterministic"
     reason = ""
+    llm_err = ""
 
     if not issues and use_live_llm:
         llm = _llm_think(
             "evening",
-            f"Daniel asked: {task}\n\nAtom's plan:\n{plan[:900]}\n\n"
-            + (f"Recent Meko context:\n- " + "\n- ".join(snippets) + "\n\n" if snippets else "")
-            + "Review Atom's plan directly for Daniel. Start with PASS or HOLD, then 1-2 crisp sentences checking whether Atom actually answered what Daniel asked.",
-            max_tokens=260,
+            f"Daniel asked: {task}\n\nAtom's plan:\n{plan[:1400]}\n\n"
+            + (f"Prior Meko context:\n- " + "\n- ".join(snippets) + "\n\n" if snippets else "")
+            + "Review Atom's plan directly for Daniel. Start with plain PASS or HOLD (no markdown asterisks), then 1-2 crisp sentences checking whether Atom actually answered what Daniel asked.",
+            max_tokens=600,
             temperature=0.2,
         )
         if llm["ok"] and llm["reply"]:
             model = llm["model"]
-            reason = _short_reason(llm["reply"], 260)
-            if re.match(r"^\s*HOLD\b", llm["reply"], re.IGNORECASE):
+            reason = _short_reason(llm["reply"], 420)
+            if _is_hold_reply(llm["reply"]):
                 issues.append(reason)
         else:
             model = llm["model"]
-            reason = f"Atom stored plan ({mem_id}). ({llm['error']})"
+            llm_err = llm.get("error") or ""
+            reason = f"Atom stored plan ({mem_id}). (LLM unavailable: {llm_err})"
 
     passed = len(issues) == 0
     if not reason:
@@ -394,27 +498,30 @@ def check_evening_by_ara(
     model = "deterministic"
     reason = ""
 
+    llm_err = ""
     if not issues and use_live_llm:
         llm = _llm_think(
             "ara",
             f"Daniel asked: {task}\n\nEvening's review of Atom: {evening_check.get('reason')}\n"
             f"Attached browser pages ok: {ok_pages}/{len(fetched_pages)}. Secret scrubbing: ENABLED.\n\n"
-            "As gatekeeper Ara, check Evening's audit. Start with PASS or HOLD, then 1 crisp sentence.",
-            max_tokens=240,
+            "As gatekeeper Ara, check Evening's audit. Start with plain PASS or HOLD (no markdown asterisks), then 1 crisp sentence.",
+            max_tokens=500,
             temperature=0.2,
         )
         if llm["ok"] and llm["reply"]:
             model = llm["model"]
-            reason = _short_reason(llm["reply"], 240)
-            if re.match(r"^\s*HOLD\b", llm["reply"], re.IGNORECASE):
+            reason = _short_reason(llm["reply"], 360)
+            if _is_hold_reply(llm["reply"]):
                 issues.append(reason)
         else:
             model = llm["model"]
+            llm_err = llm.get("error") or ""
 
     passed = len(issues) == 0
     if not reason:
+        err_note = f"; LLM unavailable: {llm_err}" if llm_err else ""
         reason = (
-            f"Ara cleared Evening's audit of Atom (secret scrubbing active, {ok_pages}/{len(fetched_pages)} page(s) ok)."
+            f"Ara deterministic check cleared Evening's audit of Atom (secret scrubbing active, {ok_pages}/{len(fetched_pages)} page(s) ok{err_note})."
             if passed
             else f"Ara holding Evening: {'; '.join(issues)}."
         )
@@ -467,17 +574,18 @@ def check_leo_by_celtic(
         else:
             prompt = (
                 f"You are Celtic checking Leo's verification for Daniel's message: {task}\n"
-                "No custom sandbox code was submitted for this conversational/non-code request."
+                f"No custom sandbox code was submitted for this request.\n"
+                f"Leo's note: {leo_res.get('summary', '')[:450]}"
             )
         if browser_context:
             prompt += f"\nAttached browser context:\n{browser_context[:600]}"
-        prompt += "\nReply with PASS or HOLD first, then one crisp sentence reviewing Leo's step."
+        prompt += "\nReply with plain PASS or HOLD first (no markdown asterisks), then one crisp sentence reviewing Leo's step."
         try:
-            llm = chat_completion("Grok 3 Mini", prompt, temperature=0.1, max_tokens=110, timeout=25.0)
+            llm = chat_completion("Grok 3 Mini", prompt, temperature=0.1, max_tokens=220, timeout=25.0)
             llm_note = llm["reply"]
             model = llm["model"]
-            if re.match(r"^\s*HOLD\b", llm_note, re.IGNORECASE):
-                issues.append(_short_reason(llm_note, 140))
+            if _is_hold_reply(llm_note):
+                issues.append(_short_reason(llm_note, 220))
         except Exception as e:
             llm_note = f"Celtic live LLM error (no fake fallback): {scrub_secrets(str(e))[:140]}"
             model = "error"
@@ -486,7 +594,7 @@ def check_leo_by_celtic(
         llm_note = "XAI_API_KEY unset or disabled — Celtic skipped live LLM call (deterministic check only)."
 
     passed = len(issues) == 0
-    reason = _short_reason(llm_note, 260) if (passed and llm_note) else (
+    reason = _short_reason(llm_note, 380) if (passed and llm_note) else (
         f"Celtic cleared Leo (exit_code={exit_code}). {llm_note}".strip()
         if passed
         else f"Celtic flagging Leo: {'; '.join(issues)}."
@@ -530,28 +638,31 @@ def check_celtic_by_ara(
 
     model = "deterministic"
     reason = ""
+    llm_err = ""
     if not issues and use_live_llm:
         llm = _llm_think(
             "ara",
             f"Daniel asked: {task}\n\nCeltic's review of Leo: {celtic_check.get('reason')}\n"
             f"Sandbox ran={ran_sandbox}, exit_code={exit_code}.\n\n"
-            "As gatekeeper Ara, check Celtic's review. Start with PASS or HOLD, then 1 crisp sentence.",
-            max_tokens=240,
+            "As gatekeeper Ara, check Celtic's review. Start with plain PASS or HOLD (no markdown asterisks), then 1 crisp sentence.",
+            max_tokens=500,
             temperature=0.2,
         )
         if llm["ok"] and llm["reply"]:
             model = llm["model"]
-            reason = _short_reason(llm["reply"], 240)
-            if re.match(r"^\s*HOLD\b", llm["reply"], re.IGNORECASE):
+            reason = _short_reason(llm["reply"], 360)
+            if _is_hold_reply(llm["reply"]):
                 issues.append(reason)
         else:
             model = llm["model"]
+            llm_err = llm.get("error") or ""
 
     passed = len(issues) == 0
     if not reason:
         cmodel = celtic_check.get("model", "unknown")
+        err_note = f", LLM unavailable: {llm_err}" if llm_err else ""
         reason = (
-            f"Ara cleared Celtic's review of Leo (model={cmodel}, exit_code={exit_code})."
+            f"Ara deterministic check cleared Celtic's review of Leo (model={cmodel}, exit_code={exit_code}{err_note})."
             if passed
             else f"Ara holding Celtic: {'; '.join(issues)}."
         )
@@ -584,9 +695,12 @@ def ara_final_gatekeeper(
     pages_ok: int,
     attached_count: int,
     *,
+    leo_summary: str = "",
     use_live_llm: bool = True,
 ) -> Dict[str, Any]:
-    """Ara final sign-off — approves ONLY when both review lanes clear cleanly."""
+    """Ara — Supervisor, Mentor, Advisor, Cheerleader & Final Gatekeeper.
+    Approves ONLY when both review lanes clear cleanly; reconciles Track A & Track B results.
+    """
     holds: List[str] = []
     if not ara_evening.get("passed"):
         holds.append("Evening/Atom lane held")
@@ -597,27 +711,38 @@ def ara_final_gatekeeper(
 
     approved = len(holds) == 0
     msg = ""
-    if use_live_llm and approved:
-        llm = _llm_think(
-            "ara",
-            f"Daniel asked: {task}\n\nAtom's plan/answer: {atom_plan[:500]}\n"
-            f"Both lanes passed (Evening cleared Atom; Celtic cleared Leo).\n\n"
-            "Give Daniel a direct, natural 1-2 sentence spoken answer to what he asked, and confirm both lanes cleared. No robotic IDs.",
-            max_tokens=260,
-            temperature=0.3,
-        )
+    track_b_note = f"\nTrack B (Leo sandbox verified): {leo_summary[:350]}" if leo_summary else ""
+    if use_live_llm:
+        if approved:
+            prompt = (
+                f"Daniel asked: {task}\n\n"
+                f"Track A (Atom's plan/answer): {atom_plan[:750]}{track_b_note}\n"
+                f"Both lanes passed (Evening cleared Atom; Celtic cleared Leo; audit artifact saved: {artifact_name}).\n\n"
+                "You are Ara — the squad's supervisor, mentor, advisor, and cheerleader (as well as final gatekeeper). "
+                "Give Daniel ('Dad') a warm, sharp, proud 1-2 sentence spoken wrap-up citing any real verified numbers from Track B/Leo if present (prefer Leo's real numbers over estimates) and cheering the crew for clearing both lanes. Zero robotic UUIDs."
+            )
+        else:
+            prompt = (
+                f"Daniel asked: {task}\n\n"
+                f"Holds raised: {', '.join(holds)}.\n"
+                f"Track A check: {ara_evening.get('reason', '')[:260]}\n"
+                f"Track B check: {ara_celtic.get('reason', '')[:260]}{track_b_note}\n\n"
+                "You are Ara — the squad's supervisor, mentor, advisor, and strict final gatekeeper. "
+                "Do NOT approve. Give Daniel ('Dad') a calm, encouraging 1-2 sentence mentor/advisor note stating what triggered the HOLD and the clearest next fix so the crew comes back stronger."
+            )
+        llm = _llm_think("ara", prompt, max_tokens=550, temperature=0.35 if approved else 0.25)
         if llm["ok"] and llm["reply"]:
-            msg = _short_reason(llm["reply"], 300)
+            msg = _short_reason(llm["reply"], 400)
 
     if not msg:
         page_note = f" Fetched {pages_ok} of {attached_count} attached page{'s' if attached_count != 1 else ''}." if attached_count else ""
         if approved:
             msg = (
                 f"Ara approved in {round(total_ms / 1000, 1)} seconds. "
-                f"Evening cleared Atom, Celtic cleared Leo, and both passed my check.{page_note}"
+                f"Evening cleared Atom, Celtic cleared Leo, and both passed my check — proud of this crew.{page_note}"
             )
         else:
-            msg = f"Ara hold: {', '.join(holds)}. Fix before closing."
+            msg = f"Ara hold (advisor note): {', '.join(holds)}. Let's tighten that up and re-run cleanly."
     return {
         "gatekeeper": "ara",
         "approved": approved,

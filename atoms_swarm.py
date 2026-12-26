@@ -123,17 +123,25 @@ def run_swarm(
     # Track A: Atom -> Evening checks Atom -> Ara checks Evening
     def lane_planning_and_code() -> Dict[str, Any]:
         ts = time.time()
-        hits = meko.search(clean_task, top_k=2)
-        snippets = _extract_meko_snippets(hits, limit=2)
+        hits = meko.search(clean_task, top_k=6)
+        snippets = _extract_meko_snippets(
+            hits,
+            limit=3,
+            max_chars=420,
+            exclude_conversation_id=meko.conversation_id,
+        )
         atom_model = "deterministic"
         if use_live_celtic:
             prompt = f"Daniel says: {clean_task}\n"
             if browser_context:
                 prompt += f"\nAttached web page context:\n{browser_context[:900]}\n"
             if snippets:
-                prompt += "\nRelevant Meko memories:\n- " + "\n- ".join(snippets) + "\n"
-            prompt += "\nAnswer Daniel directly and lay out a crisp, concrete 2-3 sentence plan or answer tailored to what he actually asked."
-            llm = _llm_think("atom", prompt, max_tokens=360, temperature=0.3)
+                prompt += "\nRelevant prior Meko memories:\n- " + "\n- ".join(snippets) + "\n"
+            prompt += (
+                "\nAnswer Daniel directly and completely in crisp, concrete prose (3-5 short sentences or bullet points; "
+                "don't dump huge truncated code blocks unless required—keep it tight and finish every point)."
+            )
+            llm = _llm_think("atom", prompt, max_tokens=1100, temperature=0.3)
             if llm["ok"] and llm["reply"]:
                 plan_text = llm["reply"]
                 atom_model = llm["model"]
@@ -176,8 +184,37 @@ def run_swarm(
             leo_summary = f"Sandbox exit_code={sb['exit_code']} ({sb['duration_ms']}ms): {(sb['stdout'] or sb['stderr']).strip()[:120]}"
         else:
             sb = {"ok": True, "ran": False, "exit_code": 0, "stdout": "", "stderr": "", "duration_ms": 0}
-            leo_note = f"SWARM VERIFY: no custom sandbox code needed for request: {clean_task[:120]}"
-            leo_summary = "No custom sandbox code needed (skipped unrelated default snippet)."
+            prior_hits = meko.search(clean_task, top_k=5)
+            prior_snips = _extract_meko_snippets(
+                prior_hits,
+                limit=2,
+                max_chars=260,
+                exclude_conversation_id=meko.conversation_id,
+            )
+            raw_prior = prior_hits.get("results")
+            prior_items = (
+                raw_prior
+                if isinstance(raw_prior, list)
+                else (
+                    (raw_prior.get("memories") or raw_prior.get("results") or raw_prior.get("items") or [])
+                    if isinstance(raw_prior, dict)
+                    else []
+                )
+            )
+            prior_ids = [
+                str(it.get("memory_id") or it.get("id") or "")
+                for it in prior_items
+                if isinstance(it, dict)
+                and str(it.get("conversation_id") or "") != str(meko.conversation_id or "")
+                and (it.get("memory_id") or it.get("id"))
+            ][:len(prior_snips)]
+            if prior_snips:
+                id_tag = f" [ids={','.join(prior_ids)}]" if prior_ids else ""
+                leo_note = f"SWARM VERIFY (no sandbox code; recalled {len(prior_snips)} prior Meko memory hit(s){id_tag}): {' | '.join(prior_snips)[:380]}"
+                leo_summary = f"No custom sandbox code needed; verified {len(prior_snips)} prior Meko memory hit(s){id_tag}: {prior_snips[0][:160]}"
+            else:
+                leo_note = f"SWARM VERIFY: no custom sandbox code and 0 prior Meko memory hits for: {clean_task[:120]}"
+                leo_summary = "No custom sandbox code needed; 0 prior Meko memory hits found."
 
         leo_mem = meko.add_memory("Leo", leo_note, tags=["swarm", "verify"])
         leo_mid = leo_mem.get("memory_id") or (leo_mem.get("entry") or {}).get("id")
@@ -235,6 +272,14 @@ def run_swarm(
         "- Synthetic data only: YES",
         f"- Attached URLs: {len(attached_urls)} ({ok_pages} ok)",
         "",
+        "## Traceable Meko Memory IDs (Every Hop)",
+        f"- **Atom Plan**: `{atom_res.get('memory_id')}`",
+        f"- **Evening checks Atom**: `{ev_check.get('memory_id')}`",
+        f"- **Ara checks Evening**: `{ara_ev_check.get('memory_id')}`",
+        f"- **Leo Sandbox/Verify**: `{leo_res.get('memory_id')}`",
+        f"- **Celtic checks Leo**: `{celt_check.get('memory_id')}`",
+        f"- **Ara checks Celtic**: `{ara_celt_check.get('memory_id')}`",
+        "",
         "## Exact Review Chain",
         f"1. **Evening checks Atom**: {ev_check['status']} ({ev_check.get('model')}) — {ev_check['reason']}",
         f"2. **Ara checks Evening**: {ara_ev_check['status']} ({ara_ev_check.get('model')}) — {ara_ev_check['reason']}",
@@ -259,6 +304,7 @@ def run_swarm(
         total_ms,
         ok_pages,
         len(attached_urls),
+        leo_summary=leo_res["summary"],
         use_live_llm=use_live_celtic,
     )
 
@@ -300,7 +346,7 @@ def run_swarm(
         },
         {
             "agent": "Ara",
-            "role": "Final Gatekeeper · Checks Evening & Celtic",
+            "role": "Supervisor · Mentor · Advisor · Final Gatekeeper",
             "ms": ara_ev_check["ms"] + ara_celt_check["ms"],
             "status": gate["status"],
             "artifact": artifact_name,
@@ -328,7 +374,7 @@ def run_swarm(
         {"agent": "Leo", "step": "Track B · Sandbox", "detail": leo_thought_detail},
         {"agent": "Celtic", "step": f"Track B · Checks Leo ({celt_check['model']})", "detail": f"[{celt_check['status']}] {celt_check['reason']} ({celt_check['ms']}ms)"},
         {"agent": "Ara", "step": f"Track B · Checks Celtic ({ara_celt_check.get('model')})", "detail": f"[{ara_celt_check['status']}] {ara_celt_check['reason']} ({ara_celt_check['ms']}ms)"},
-        {"agent": "Ara", "step": "Final Gatekeeper", "detail": f"[{gate['status']}] {gate['message']}"},
+        {"agent": "Ara", "step": "Supervisor · Final Gatekeeper", "detail": f"[{gate['status']}] {gate['message']}"},
     ]
 
     return {

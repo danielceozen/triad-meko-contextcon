@@ -1,60 +1,63 @@
-# Triad + Meko — One Memory, Every Coding Agent
+# Triad Studio v3.1 — One Memory, Every Coding Agent
 
-> Built for **ContextCon: Remember Everything** (YugabyteDB / HackerEarth) — Track: **One Memory, Every Coding Agent**
+> Built for **ContextCon: Remember Everything** (YugabyteDB / HackerEarth) — Track: **Challenge 1: One Memory, Every Coding Agent**  
+> Created by **Daniel Geary, CCHt** — Founder, **Zen Hypnosis** (501(c)(3) Nonprofit, Attalla, Alabama)
 
-Four specialized coding agents (**Atom**, **Evening**, **Ara**, and **Celtic**) share **one persistent Yugabyte Meko context layer** (`triad-coding-standards`). Fixes, standards, artifacts, and decision traces survive across sessions and across agents — eliminating repeated prompts, cutting token waste, and stopping proxies from stripping agent identity prompts.
+Five specialized, voice-cloned AI agents (**Atom**, **Evening**, **Ara**, **LeoMindbender**, and **Celtic**) coordinate inside an Antigravity-style Electron desktop studio over **one persistent Yugabyte Meko context layer** (`contextcon_demo`) — combining **`49` live Yugabyte Meko MCP tools + `42` Twins tool modules (`91` tools total) + `11` skills**.
 
-## Architecture
+## Architecture & Exact 2-Lane Review Chain
 
-```mermaid
-flowchart LR
-    A["Atom (Lead Engineer)"] --> M["Yugabyte Meko Context Layer (MCP)"]
-    E["Evening (Strategy & QA)"] --> M
-    C["Celtic (Grok 3 Mini Verbatim Review)"] --> M
-    R["Ara (Governance & Docs)"] --> M
-    M --> S["Secret Scrubber + Self-Learning Feedback Loop"]
-    M --> D["Audit Receipt (.md & .json)"]
-    C --> P["Direct OpenAI-Compatible API / Local llama.cpp --jinja"]
-    A -. optional .-> V["Local Voicebox MCP (:17493)"]
-    E -. optional .-> V
-    R -. optional .-> V
+```text
+Track A (Planning & Code):      Atom plans  ──►  Evening checks Atom  ──►  Ara checks Evening
+Track B (Execution & Review):   Leo sandbox ──►  Celtic checks Leo    ──►  Ara checks Celtic
+Supervisor & Final Gatekeeper:  Ara reconciles BOTH lanes — cheers clean wins, coaches HOLDs
 ```
 
+| Agent | Role | Model Routing | Voice Clone |
+|---|---|---|---|
+| **Atom** | Co-Lead · Reasoning & Planning | `SQUAD_XAI_API_KEY` (`grok-4.20-0309-non-reasoning`) + 2 Groq failover keys | Exact 30.000s Voicebox clone |
+| **Evening** | Co-Lead · Code, Logic & Everyday Chat | `SQUAD_XAI_API_KEY` (`grok-4.20-0309-non-reasoning`) + 2 Groq failover keys | Exact 30.000s Voicebox clone |
+| **Ara** | Supervisor, Mentor, Advisor & Final Gatekeeper | `SQUAD_XAI_API_KEY` (`grok-4.20-0309-non-reasoning`) + 2 Groq failover keys | Exact 30.000s Voicebox clone |
+| **LeoMindbender** | Execution · Isolated Python Sandbox | `SQUAD_XAI_API_KEY` (`grok-4.20-0309-non-reasoning`) + 2 Groq failover keys | Exact 30.000s Voicebox clone |
+| **Celtic** | Direct Review · Verbatim `pass_through` | Dedicated `XAI_API_KEY` (`grok-4.3`, `config/identity_prompt.txt` verbatim) | Exact 30.000s Voicebox clone |
+
+## Key Capabilities
+- **Live Yugabyte Meko MCP (`https://mcp.mekodata.ai/mcp`):** Targets `contextcon_demo` (never silently falls back to `meko_default_datapack`), traces every hop with real `memory_id`s, exports `Swarm_Audit_*.md` + `audit_receipt.md/.json`, excludes the current conversation from cross-session recall so fresh sessions actually pull prior rules, and exposes all **49 live Meko tools** in the workbench UI.
+- **No Rubber-Stamping / Strict Gatekeeper:** Markdown-safe HOLD parser (`**HOLD**`, `_HOLD_`, `### HOLD`), honest error reporting when an LLM is unavailable, and real isolated Python sandbox checks (`exit_code != 0` automatically triggers `HOLD` across Celtic and Ara).
+- **Hands-Free Voice & Managed Voicebox (MIT License):** Spawns headless `voicebox-server-cuda.exe --parent-pid <PID>` inside Triad Studio with 5 exact `30.000s` (24kHz mono PCM) clones, automatic WAV caching (`artifacts/voice_cache/`), and WebAudio 16kHz PCM VAD + local Whisper transcription.
+- **Docked Chromium Side Browser + Automation:** Electron `WebContentsView` side browser plus real **Playwright (`1.66.1`)** and **Selenium (`4.55.0`)** with SSRF/scheme/path-traversal guards (`browser_engine.py`).
+
 ## Why It Stands Out (ContextCon Rubric)
-| Criterion | How Triad + Meko Delivers |
+| Criterion | How Triad Studio Delivers |
 |---|---|
-| **Use of Meko (30%)** | Shared datapack for memories, persistent artifacts, decision tracing, AND a self-learning verification/supersede feedback loop (`meko_context.py`). |
-| **Impact & Usefulness (25%)** | Stops multi-agent teams from re-debugging the same issues or leaking secrets into shared memory. |
-| **Technical Execution (20%)** | Zero-dependency Python stdlib core, portable relative configs, automated `unittest` suite, exportable audit receipts, verbatim `role: "system"` pass-through. |
-| **Innovation (15%)** | Combines shared Meko memory + automatic secret scrubbing + live token-reduction telemetry + optional cloned-voice output via Jamie Pine's local Voicebox. |
-| **Presentation (10%)** | One-command 2-session demo (`triad_demo.py`), generated `artifacts/audit_receipt.md`, and included `< 5 min` video script (`DEMO_SCRIPT.md`). |
+| **Use of Meko (30%)** | Shared `contextcon_demo` datapack across 5 agents, 49 live MCP tools wired in UI, cross-session recall excluding current conversation, `memory_promote` self-learning loop, and traceable `Swarm_Audit_*.md` artifacts. |
+| **Impact & Usefulness (25%)** | Codifies project rules once, stops multi-agent teams from drifting or leaking secrets into memory, and distinguishes casual chat from engineering runs. |
+| **Technical Execution (20%)** | Clean Python core, 17 automated unit tests, fail-loudly Meko client, scrubbed-env sandbox, verbatim `role: "system"` pass-through, Playwright + Selenium automation. |
+| **Innovation (15%)** | 2-lane parallel peer-review hierarchy with Ara as supervisor/mentor/advisor/gatekeeper, secret scrubbing, live browser automation, and hands-free cloned voices. |
+| **Presentation (10%)** | Live desktop studio, unlisted demo video (`https://youtu.be/SGY3YiU-7rA`), 6-slide presentation deck, and traceable audit receipts. |
 
 ## Quickstart
 
 ```powershell
-# 1. Run automated test suite (zero API keys needed)
-python -m unittest -v
+# 1. Run all 17 automated unit tests (zero API keys needed)
+python -m unittest discover -s tests -v
 
-# 2. Run the 2-session demo in offline preview mode (zero API keys needed)
-python triad_demo.py --reset
+# 2. Launch Triad Studio desktop app (starts app.py + managed Voicebox if localhost)
+.\LAUNCH_DESKTOP.bat
 
-# 3. Connect live Yugabyte Meko MCP
-$env:MEKO_MCP_URL = "https://mcp.mekodata.ai/mcp"   # or http://127.0.0.1:7777/mcp (WSL2/Linux/macOS)
+# 3. Required env vars for live multi-agent + Meko runs
+$env:MEKO_MCP_URL = "https://mcp.mekodata.ai/mcp"
 $env:MEKO_API_KEY = "<your-meko-api-key>"
-python triad_demo.py
-
-# 4. Optional: live Celtic review (verbatim system prompt, zero proxy stripping)
-$env:XAI_API_KEY = "<your-xai-api-key>"
-python triad_demo.py --live-llm
-
-# 5. Optional: speak agent turns aloud through local Voicebox (:17493)
-python triad_demo.py --speak
+$env:XAI_API_KEY       = "<your-xai-api-key>"         # Celtic only (verbatim pass_through)
+$env:SQUAD_XAI_API_KEY = "<optional-squad-xai-key>"   # Optional fast primary (grok-4.20-0309-non-reasoning) for Atom/Evening/Ara/Leo
+# Plus per-agent Groq failover keys: ATOM_GROQ_KEY_1/2, EVENING_GROQ_KEY_1/2, ARA_GROQ_KEY_1/2, LEO_GROQ_KEY_1/2
 ```
 
 ## Security & Synthetic Data
-- Zero hardcoded API keys, passwords, tokens, or personal paths.
-- Built-in `scrub_secrets()` redacts common key patterns and DB URIs before any context is saved or transmitted.
-- Uses **synthetic data only** for all demonstrations and tests.
+- Zero hardcoded API keys, tokens, passwords, or database URIs.
+- Built-in `scrub_secrets()` redacts `mko_tkn_`, `xai-`, `gsk_`, `sk-`, and DB URIs before saving or speaking context.
+- Isolated sandbox runs Python in a temp directory with only safe OS environment variables (no API keys or DB URIs leaked).
+- Uses **synthetic data only** for all ContextCon demos and tests.
 
 ## License
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -20,6 +20,7 @@ import base64
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -27,6 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent
+_TEST_STORE_LOCK = threading.Lock()
 
 _SECRET_PATTERNS = [
     re.compile(r"\bmko_tkn_[A-Za-z0-9_-]{8,}\b"),
@@ -283,18 +285,22 @@ class MekoContextClient:
     def _load_test_store(self) -> Dict[str, Any]:
         if not self.allow_offline_test_store or not self.store_path:
             raise RuntimeError("Offline test store is disabled for live runs.")
-        if self.store_path.exists():
-            data = json.loads(self.store_path.read_text(encoding="utf-8"))
-            for k, v in self._empty_state().items():
-                data.setdefault(k, v)
-            return data
-        return self._empty_state()
+        with _TEST_STORE_LOCK:
+            if self.store_path.exists():
+                data = json.loads(self.store_path.read_text(encoding="utf-8"))
+                for k, v in self._empty_state().items():
+                    data.setdefault(k, v)
+                return data
+            return self._empty_state()
 
     def _save_test_store(self, state: Dict[str, Any]) -> None:
         if not self.allow_offline_test_store or not self.store_path:
             raise RuntimeError("Offline test store is disabled for live runs.")
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        self.store_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        with _TEST_STORE_LOCK:
+            self.store_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = self.store_path.with_suffix(".tmp")
+            tmp_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+            tmp_path.replace(self.store_path)
 
     # ---- Public Context API (mapped to real Yugabyte Meko MCP tools) ----
     def add_memory(self, agent: str, text: str, tags: Optional[List[str]] = None) -> Dict[str, Any]:

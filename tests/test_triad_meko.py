@@ -21,7 +21,7 @@ from engine.providers import chat_completion
 from meko_context import MekoContextClient, scrub_secrets
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
 from skills_registry import load_catalog
-from swarm_orchestrator import build_headcount, handle_direct_command, parse_command
+from swarm_orchestrator import _extract_meko_snippets, _is_hold_reply, build_headcount, handle_direct_command, parse_command
 from voicebox_bridge import normalize_wav_exact_30s
 
 
@@ -244,6 +244,20 @@ class TestTriadMekoV2(unittest.TestCase):
         # Low-noise alerts fired for Celtic holding Leo + Ara holding Celtic + final Ara hold
         self.assertTrue(any(e["agent"] == "celtic" and e["blocking"] for e in bad_run["voice_events"]))
         self.assertTrue(any(e["agent"] == "ara" and e["blocking"] for e in bad_run["voice_events"]))
+
+    def test_hold_markdown_parser_and_exclude_current_conversation(self) -> None:
+        for txt in ("HOLD bad plan", "**HOLD** – incomplete", "### HOLD: missing check", "> _HOLD_ wait"):
+            self.assertTrue(_is_hold_reply(txt), f"Expected HOLD for {txt!r}")
+        for txt in ("PASS looks good", "**PASS** – clear", "No hold issues found"):
+            self.assertFalse(_is_hold_reply(txt), f"Did not expect HOLD for {txt!r}")
+        hits = {
+            "results": [
+                {"conversation_id": "conv-now", "memory": "current session self-log"},
+                {"conversation_id": "conv-old", "memory": "codified contextcon_demo rule"},
+            ]
+        }
+        snips = _extract_meko_snippets(hits, limit=2, exclude_conversation_id="conv-now")
+        self.assertEqual(snips, ["codified contextcon_demo rule"])
 
     def test_browser_engine_status_and_safety(self) -> None:
         st = be.engine_status()
