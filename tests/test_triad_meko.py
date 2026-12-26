@@ -20,6 +20,7 @@ import browser_engine as be
 from engine.providers import chat_completion
 import forge_gate as fg
 from meko_context import MekoContextClient, scrub_secrets
+import noncode_packet as ncp
 import recall_evidence_packer as rep
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit, simulate_grover_search
 import security_guards as sg
@@ -388,6 +389,31 @@ class TestTriadMekoV2(unittest.TestCase):
         bad_ok, bad_issues = rep.enforce_complete_recall("short partial", min_ids=1, required_terms=["contextcon_demo"])
         self.assertFalse(bad_ok)
         self.assertTrue(any("contextcon_demo" in i for i in bad_issues))
+
+    def test_noncode_packet_builder_and_validator(self) -> None:
+        p_ok = ncp.build_track_b_noncode_packet(
+            "3-channel outreach + full trace",
+            ["m1", "m2", "m1"],
+            ["Email/Text: warm 5-min Zen invite", "Flyer: plain-English local note"],
+            "conv-123",
+            ["Atom", "Evening", "Ara", "Leo", "Celtic", "Ara"],
+            "Email: Hey neighbor | Flyer: Free 5-min session | Social: Calm reset",
+        )
+        self.assertEqual(p_ok["status"], "COMPLETE")
+        self.assertEqual(len(p_ok["prior_ids"]), 2)
+        ok, miss = ncp.validate_noncode_packet(p_ok)
+        self.assertTrue(ok, miss)
+        txt = ncp.format_packet_for_celtic(p_ok)
+        self.assertIn("conv-123", txt)
+        self.assertIn("m1", txt)
+        self.assertIn("m2", txt)
+        self.assertLessEqual(len(txt), 900)
+
+        p_bad = ncp.build_track_b_noncode_packet("3-channel outreach", ["m1"], ["ref"], "conv-123", ["Atom", "Leo"], "")
+        self.assertEqual(p_bad["status"], "INCOMPLETE")
+        ok2, miss2 = ncp.validate_noncode_packet(p_bad)
+        self.assertFalse(ok2)
+        self.assertTrue(len(miss2) >= 1)
 
     def test_browser_engine_status_and_safety(self) -> None:
         st = be.engine_status()
