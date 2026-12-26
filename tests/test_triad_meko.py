@@ -18,8 +18,10 @@ if str(ROOT) not in sys.path:
 from atoms_swarm import extract_urls, run_swarm, safe_fetch_preview
 import browser_engine as be
 from engine.providers import chat_completion
+import forge_gate as fg
 from meko_context import MekoContextClient, scrub_secrets
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
+import security_guards as sg
 from skills_registry import load_catalog
 from smart_router_guard import SmartRouterGuard
 from swarm_orchestrator import _extract_meko_snippets, _is_hold_reply, build_headcount, handle_direct_command, parse_command
@@ -296,6 +298,66 @@ class TestTriadMekoV2(unittest.TestCase):
         self.assertEqual(g.route("Review python def bar(): pass", "t4", prefer_free_groq=True)["model"], "grok-4.20-0309-non-reasoning")
         g.record_failure("t4")
         self.assertEqual(g.route("Review python def bar(): pass", "t4", prefer_free_groq=True)["model"], "grok-4.7-deep")
+
+    def test_forge_gate_and_security_guards(self) -> None:
+        import sqlite3
+
+        # 1. security_guards (XSS, parameterized SQLi, SSRF incl. trailing dot, slopsquatting)
+        escaped = sg.escape_xss("<script>alert(1)</script>")
+        self.assertNotIn("<script>", escaped)
+        self.assertIn("&lt;script&gt;", escaped)
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE users (id TEXT, name TEXT)")
+        con.execute("INSERT INTO users VALUES ('u1', 'Alice')")
+        self.assertEqual(sg.safe_sql_query(con, "u1"), ["Alice"])
+        self.assertEqual(sg.safe_sql_query(con, "u1' OR '1'='1"), [])
+        self.assertTrue(sg.validate_external_url("https://example.com"))
+        for bad_u in ("http://169.254.169.254/latest/meta-data/", "http://169.254.169.254./", "http://127.0.0.1:8088/", "file:///etc/passwd"):
+            self.assertFalse(sg.validate_external_url(bad_u), bad_u)
+        self.assertTrue(sg.check_package_allowed("requests", {"requests", "pymongo"}))
+        self.assertFalse(sg.check_package_allowed("fake-slop-pkg-999", {"requests", "pymongo"}))
+
+        # 2. forge_gate (path traversal, security scan, dry-run rollback, OwnerGate, tamper-evident ledger)
+        repo = Path(self.tmp.name) / "fg_repo"
+        repo.mkdir()
+        (repo / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+        ledger = fg.ForgeLedger(Path(self.tmp.name) / "fg_ledger.jsonl", signing_key=os.urandom(32))
+
+        self.assertEqual(fg.apply_with_dry_run_gate(repo, {"../escape.txt": "x"}, ledger, owner_approved=True)["status"], "BLOCKED")
+        evil = "import fake_slop_pkg_999\nKEY = 'xai-" + "A" * 24 + "'\neval('1+1')\nSQL = 'DROP TABLE users'\n"
+        r_evil = fg.apply_with_dry_run_gate(repo, {"evil.py": evil}, ledger, owner_approved=True)
+        self.assertEqual(r_evil["status"], "BLOCKED")
+        self.assertFalse((repo / "evil.py").exists())
+        rules = {f["rule"] for f in r_evil["scan"]["findings"]}
+        self.assertTrue({"hardcoded_secret", "destructive_sql", "forbidden_call_eval", "unlisted_import:fake_slop_pkg_999"} <= rules)
+
+        r_fail = fg.apply_with_dry_run_gate(
+            repo, {"calc.py": "def add(a, b):\n    return a - b\n"}, ledger,
+            test_cmd=[sys.executable, "-c", "import calc; assert calc.add(2, 3) == 5"], owner_approved=True,
+        )
+        self.assertEqual(r_fail["status"], "BLOCKED")
+        self.assertIn("a + b", (repo / "calc.py").read_text(encoding="utf-8"))
+
+        good = "def add(a, b):\n    return a + b\ndef mul(a, b):\n    return a * b\n"
+        r_wait = fg.apply_with_dry_run_gate(
+            repo, {"calc.py": good}, ledger,
+            test_cmd=[sys.executable, "-c", "import calc; assert calc.mul(3, 4) == 12"], owner_approved=False,
+        )
+        self.assertEqual(r_wait["status"], "AWAITING_OWNER")
+        self.assertNotIn("mul", (repo / "calc.py").read_text(encoding="utf-8"))
+
+        r_ok = fg.apply_with_dry_run_gate(
+            repo, {"calc.py": good}, ledger,
+            test_cmd=[sys.executable, "-c", "import calc; assert calc.mul(3, 4) == 12"], owner_approved=True,
+        )
+        self.assertEqual(r_ok["status"], "APPLIED")
+        self.assertIn("mul", (repo / "calc.py").read_text(encoding="utf-8"))
+        self.assertTrue(ledger.verify_chain()[0])
+
+        lines = ledger.path.read_text(encoding="utf-8").splitlines()
+        lines[0] = lines[0].replace("REJECTED_PATH", "TAMPERED")
+        ledger.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.assertFalse(ledger.verify_chain()[0])
 
     def test_browser_engine_status_and_safety(self) -> None:
         st = be.engine_status()
