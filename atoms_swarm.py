@@ -133,7 +133,7 @@ def run_swarm(
             if snippets:
                 prompt += "\nRelevant Meko memories:\n- " + "\n- ".join(snippets) + "\n"
             prompt += "\nAnswer Daniel directly and lay out a crisp, concrete 2-3 sentence plan or answer tailored to what he actually asked."
-            llm = _llm_think("atom", prompt, max_tokens=180, temperature=0.3)
+            llm = _llm_think("atom", prompt, max_tokens=360, temperature=0.3)
             if llm["ok"] and llm["reply"]:
                 plan_text = llm["reply"]
                 atom_model = llm["model"]

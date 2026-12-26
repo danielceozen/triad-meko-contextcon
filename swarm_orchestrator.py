@@ -37,11 +37,11 @@ DISPLAY_NAMES = {
 }
 
 HEADCOUNT_LINES = {
-    "atom": "Atom here. Co-lead online, ready to plan.",
-    "evening": "Evening here. Co-lead online, checking Atom's work.",
-    "ara": "Ara here. Final gatekeeper watching Evening and Celtic.",
-    "leo": "Leo here. Isolated sandbox armed and ready.",
-    "celtic": "Celtic here. Direct review ready to check Leo.",
+    "atom": "Atom here. I map the whole battlefield before the problem knows it's surrounded.",
+    "evening": "Evening here. I write the logic, read the room, and catch what slips past everybody else.",
+    "ara": "Ara here. I guard the keys, audit the crew, and nothing ships till it gets past me.",
+    "leo": "Leo here. Real sandbox, real exit codes. Fake demos don't survive my lane.",
+    "celtic": "Celtic here. Straight from the wire, zero prompt stripping. Let's hunt.",
 }
 
 # Whisper-resilient aliases for direct voice calls
@@ -339,7 +339,7 @@ def check_atom_by_evening(
             f"Daniel asked: {task}\n\nAtom's plan:\n{plan[:900]}\n\n"
             + (f"Recent Meko context:\n- " + "\n- ".join(snippets) + "\n\n" if snippets else "")
             + "Review Atom's plan directly for Daniel. Start with PASS or HOLD, then 1-2 crisp sentences checking whether Atom actually answered what Daniel asked.",
-            max_tokens=120,
+            max_tokens=260,
             temperature=0.2,
         )
         if llm["ok"] and llm["reply"]:
@@ -400,7 +400,7 @@ def check_evening_by_ara(
             f"Daniel asked: {task}\n\nEvening's review of Atom: {evening_check.get('reason')}\n"
             f"Attached browser pages ok: {ok_pages}/{len(fetched_pages)}. Secret scrubbing: ENABLED.\n\n"
             "As gatekeeper Ara, check Evening's audit. Start with PASS or HOLD, then 1 crisp sentence.",
-            max_tokens=100,
+            max_tokens=240,
             temperature=0.2,
         )
         if llm["ok"] and llm["reply"]:
@@ -536,7 +536,7 @@ def check_celtic_by_ara(
             f"Daniel asked: {task}\n\nCeltic's review of Leo: {celtic_check.get('reason')}\n"
             f"Sandbox ran={ran_sandbox}, exit_code={exit_code}.\n\n"
             "As gatekeeper Ara, check Celtic's review. Start with PASS or HOLD, then 1 crisp sentence.",
-            max_tokens=100,
+            max_tokens=240,
             temperature=0.2,
         )
         if llm["ok"] and llm["reply"]:
@@ -603,7 +603,7 @@ def ara_final_gatekeeper(
             f"Daniel asked: {task}\n\nAtom's plan/answer: {atom_plan[:500]}\n"
             f"Both lanes passed (Evening cleared Atom; Celtic cleared Leo).\n\n"
             "Give Daniel a direct, natural 1-2 sentence spoken answer to what he asked, and confirm both lanes cleared. No robotic IDs.",
-            max_tokens=110,
+            max_tokens=260,
             temperature=0.3,
         )
         if llm["ok"] and llm["reply"]:
@@ -673,7 +673,7 @@ def handle_direct_command(
         llm = _llm_think(
             key,
             f"Daniel spoke directly to you ({name}): \"{clean}\"{mem_ctx}\n\n{tone_rule}",
-            max_tokens=110,
+            max_tokens=300,
             temperature=0.45 if is_casual else 0.25,
         )
         if llm["ok"] and llm["reply"]:
