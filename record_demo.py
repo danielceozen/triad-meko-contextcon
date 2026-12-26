@@ -107,6 +107,10 @@ def _render_voice_clip(agent: str, text: str, name: str) -> Tuple[Path, float] |
 
 
 def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     from playwright.sync_api import sync_playwright
     import imageio_ffmpeg
 
