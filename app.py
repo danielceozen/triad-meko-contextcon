@@ -442,12 +442,12 @@ document.getElementById('swarmTask').addEventListener('keydown', (e) => {
 });
 
 // =========================================================================
-// Continuous Mic Input (ZERO 3-4 word cutoff)
-//   - Electron desktop: continuous MediaRecorder -> local Whisper (/api/transcribe)
-//   - Chrome/Edge: continuous Web Speech API with auto-restart
+// Continuous Mic Input (ZERO 3-4 word cutoff, pure 16kHz PCM WAV for Whisper)
+//   - Electron desktop: native WebAudio 16kHz mono 16-bit WAV -> Voicebox /api/transcribe
+//   - Chrome/Edge: continuous Web Speech API with auto-restart (falls back to WAV Whisper)
 // =========================================================================
 let recognition = null, micDesired = false, micMode = 'idle';
-let mediaStream = null, mediaRecorder = null, audioChunks = [];
+let mediaStream = null, audioCtx = null, scriptNode = null, pcmChunks = [], pcmSampleRate = 48000;
 let speechPrefix = '', speechCommitted = '';
 
 function setMicUI(active, label, cls) {
@@ -459,44 +459,88 @@ function setMicUI(active, label, cls) {
   pill.className = 'pill ' + (cls || 'ok');
 }
 
+function encodeWav16k(chunks, srcRate) {
+  let total = 0;
+  for (let i = 0; i < chunks.length; i++) total += chunks[i].length;
+  const merged = new Float32Array(total);
+  let off = 0;
+  for (let i = 0; i < chunks.length; i++) { merged.set(chunks[i], off); off += chunks[i].length; }
+  const dstRate = 16000;
+  const ratio = srcRate / dstRate;
+  const dstLen = Math.max(1, Math.round(merged.length / ratio));
+  const buf = new ArrayBuffer(44 + dstLen * 2);
+  const v = new DataView(buf);
+  const ws = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, 36 + dstLen * 2, true); ws(8, 'WAVE');
+  ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, dstRate, true); v.setUint32(28, dstRate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  ws(36, 'data'); v.setUint32(40, dstLen * 2, true);
+  for (let i = 0; i < dstLen; i++) {
+    const idx = Math.min(merged.length - 1, Math.floor(i * ratio));
+    const s = Math.max(-1, Math.min(1, merged[idx]));
+    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function stopAndTranscribeWav() {
+  try { if (scriptNode) scriptNode.disconnect(); } catch (_) {}
+  try { if (audioCtx) await audioCtx.close(); } catch (_) {}
+  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+  scriptNode = null; audioCtx = null;
+  const chunks = pcmChunks; pcmChunks = [];
+  if (!chunks.length) { micMode = 'idle'; setMicUI(false, 'No audio', 'warn'); return; }
+  const wavBlob = encodeWav16k(chunks, pcmSampleRate);
+  if (wavBlob.size < 2000) { micMode = 'idle'; setMicUI(false, 'Too short', 'warn'); return; }
+  setMicUI(false, 'Transcribing...', 'warn');
+  try {
+    const resp = await fetch('/api/transcribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'audio/wav', 'X-Filename': 'speech.wav' },
+      body: wavBlob,
+    });
+    const data = await resp.json();
+    if (data.ok && data.text) {
+      const box = document.getElementById('swarmTask');
+      box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + data.text.trim();
+      syncUrlsFromComposer(true);
+      setMicUI(false, 'Whisper OK', 'ok');
+      if (document.getElementById('autoRunMic').checked) runComposer();
+    } else {
+      const msg = data.error || 'No speech heard';
+      setMicUI(false, 'STT: ' + msg.slice(0, 26), 'err');
+      addFeedNote('Speech-to-Text Error', msg);
+    }
+  } catch (e) {
+    setMicUI(false, 'STT failed', 'err');
+    addFeedNote('Speech-to-Text Error', String(e));
+  }
+  micMode = 'idle';
+}
+
 async function startLocalRecorderMic() {
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    audioChunks = [];
-    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' :
-                 MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
-    mediaRecorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream);
-    mediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) audioChunks.push(ev.data); };
-    mediaRecorder.onstop = async () => {
-      if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
-      const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-      audioChunks = [];
-      if (blob.size < 400) { setMicUI(false, 'No audio', 'warn'); return; }
-      setMicUI(false, 'Transcribing...', 'warn');
-      try {
-        const resp = await fetch('/api/transcribe', {
-          method: 'POST',
-          headers: { 'Content-Type': blob.type || 'audio/webm', 'X-Filename': 'speech.webm' },
-          body: blob,
-        });
-        const data = await resp.json();
-        if (data.ok && data.text) {
-          const box = document.getElementById('swarmTask');
-          box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + data.text.trim();
-          syncUrlsFromComposer(true);
-          setMicUI(false, 'Whisper OK', 'ok');
-          if (document.getElementById('autoRunMic').checked) runComposer();
-        } else {
-          setMicUI(false, 'STT error', 'err');
-        }
-      } catch (e) { setMicUI(false, 'STT failed', 'err'); }
-      micMode = 'idle';
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    pcmSampleRate = audioCtx.sampleRate || 48000;
+    pcmChunks = [];
+    const src = audioCtx.createMediaStreamSource(mediaStream);
+    scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+    scriptNode.onaudioprocess = (ev) => {
+      if (!micDesired) return;
+      pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
     };
+    src.connect(scriptNode);
+    scriptNode.connect(audioCtx.destination);
     micMode = 'local';
     micDesired = true;
-    mediaRecorder.start(250);
-    setMicUI(true, 'Recording...', 'ok');
-  } catch (e) { micDesired = false; micMode = 'idle'; setMicUI(false, 'Mic denied', 'err'); }
+    setMicUI(true, 'Recording... Stop when done', 'ok');
+  } catch (e) {
+    micDesired = false; micMode = 'idle';
+    setMicUI(false, 'Mic denied', 'err');
+    addFeedNote('Microphone Error', String(e));
+  }
 }
 
 function startWebSpeechContinuous() {
@@ -548,7 +592,7 @@ function startWebSpeechContinuous() {
 function toggleMic() {
   if (micDesired) {
     micDesired = false;
-    if (micMode === 'local' && mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+    if (micMode === 'local') stopAndTranscribeWav();
     else if (micMode === 'webspeech' && recognition) recognition.stop();
     else setMicUI(false, 'Mic ready', 'ok');
     return;
