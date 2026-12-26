@@ -151,6 +151,25 @@ HTML_PAGE = r"""<!DOCTYPE html>
     border-top:1px solid var(--border); background:var(--panel); padding:10px 14px;
     display:flex; flex-direction:column; gap:7px;
   }
+  .voice-strip {
+    display:none; align-items:center; gap:8px; background:var(--panel2); border:1px solid var(--border2);
+    border-radius:8px; padding:5px 10px; font-size:11.5px;
+  }
+  .voice-strip.show { display:flex; }
+  .voice-strip audio { flex:1; height:26px; margin:0; max-width:340px; }
+  details.thoughts {
+    margin-top:8px; background:var(--bg); border:1px solid var(--border2); border-radius:8px; padding:7px 10px;
+  }
+  details.thoughts summary {
+    cursor:pointer; font-size:11.5px; font-weight:600; color:#58a6ff; user-select:none;
+  }
+  .thought-row {
+    display:grid; grid-template-columns:68px 150px 1fr; gap:8px; font-size:11.5px;
+    padding:4px 0; border-top:1px solid #1b2129; margin-top:4px; line-height:1.35;
+  }
+  .thought-row .t-agent { font-weight:700; color:#7ee787; }
+  .thought-row .t-step { color:#d29922; font-family:ui-monospace,Consolas,monospace; font-size:10.5px; }
+  .thought-row .t-detail { color:var(--fg); word-break:break-word; }
   .composer-box { display:flex; gap:8px; align-items:stretch; }
   .composer-box textarea { min-height:54px; max-height:110px; resize:vertical; font-size:13px; }
   .composer-bar { display:flex; gap:7px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
@@ -323,6 +342,11 @@ print("2 ** 10 =", 2 ** 10)</textarea>
 
       <!-- PINNED BOTTOM COMPOSER (Antigravity feel) -->
       <div class="composer">
+        <div id="voiceStrip" class="voice-strip">
+          <span class="pill ok" id="voiceStripBadge"><span class="dot"></span>Voice</span>
+          <span id="voiceStripText" class="muted" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Idle</span>
+          <audio id="inlineVoicePlayer" controls></audio>
+        </div>
         <div id="attachedLinks" class="chips" style="margin-top:0"></div>
         <div class="composer-box">
           <textarea id="swarmTask" placeholder="Speak or type any mission... ('headcount' | 'Hey Evening, status?' | paste any URL | task for the squad chain)"></textarea>
@@ -663,47 +687,97 @@ function toggleMic() {
 }
 
 // =========================================================================
-// Serialized Voice Queue (NO overlapping voices)
+// Serialized Voice Queue (Visible inline strip + live timer + NO overlapping)
 // =========================================================================
 const speechQueue = [];
 let speechBusy = false;
+let speechTimer = null;
+
+function setVoiceStrip(show, badge, cls, text) {
+  const strip = document.getElementById('voiceStrip');
+  const b = document.getElementById('voiceStripBadge');
+  const t = document.getElementById('voiceStripText');
+  if (strip) strip.classList.toggle('show', Boolean(show));
+  if (b) { b.innerHTML = `<span class="dot"></span>${esc(badge)}`; b.className = 'pill ' + (cls || 'ok'); }
+  if (t) t.textContent = text;
+}
+
 function enqueueSpeechEvents(events) {
   if (!Array.isArray(events) || !events.length) return;
   events.forEach(ev => { if (ev && ev.speak && ev.text) speechQueue.push(ev); });
   document.getElementById('queueState').textContent = `${speechQueue.length + (speechBusy ? 1 : 0)} queued`;
   if (!speechBusy) drainSpeechQueue();
 }
+
 async function drainSpeechQueue() {
   if (speechBusy) return;
   speechBusy = true;
   const out = document.getElementById('voiceOut');
   const qState = document.getElementById('queueState');
-  const player = document.getElementById('voicePlayer');
+  const player = document.getElementById('inlineVoicePlayer') || document.getElementById('voicePlayer');
+  const tabPlayer = document.getElementById('voicePlayer');
   while (speechQueue.length) {
     const ev = speechQueue.shift();
-    qState.textContent = `Speaking: ${ev.display_name || ev.agent}`;
+    const label = ev.display_name || ev.agent;
+    const t0 = Date.now();
+    qState.textContent = `Speaking: ${label}`;
     qState.className = 'pill warn';
-    out.textContent = `Generating ${ev.display_name || ev.agent} via Voicebox chatterbox_turbo...`;
+    setVoiceStrip(true, `Voice: ${label}`, 'warn', `Generating ${label} via Voicebox CPU (~35s)... 0s`);
+    clearInterval(speechTimer);
+    speechTimer = setInterval(() => {
+      const secs = Math.floor((Date.now() - t0) / 1000);
+      setVoiceStrip(true, `Voice: ${label}`, 'warn', `Generating ${label} via Voicebox CPU... ${secs}s`);
+    }, 1000);
+    out.textContent = `Generating ${label} via Voicebox chatterbox_turbo...`;
     try {
       const r = await (await fetch('/api/speak', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agent: ev.agent, text: ev.text, wait: true }),
       })).json();
+      clearInterval(speechTimer);
       out.textContent = fmt(r);
       if (r.ok && r.audio_url) {
+        const srcUrl = r.audio_url + '?t=' + Date.now();
+        if (tabPlayer && tabPlayer !== player) tabPlayer.src = srcUrl;
+        setVoiceStrip(true, `Playing: ${label}`, 'ok', ev.text);
         await new Promise((resolve) => {
           const done = () => { player.removeEventListener('ended', done); player.removeEventListener('error', done); resolve(); };
           player.addEventListener('ended', done);
           player.addEventListener('error', done);
-          player.src = r.audio_url + '?t=' + Date.now();
-          player.play().catch(done);
+          player.src = srcUrl;
+          player.play().catch((err) => {
+            setVoiceStrip(true, `Click Play`, 'warn', `${label} audio ready (${err.name})`);
+            resolve();
+          });
         });
-      } else { qState.textContent = `Voice err (${ev.agent})`; qState.className = 'pill err'; }
-    } catch (e) { out.textContent = String(e); qState.className = 'pill err'; }
+      } else {
+        const errMsg = r.error || 'Voice generation failed';
+        qState.textContent = `Voice err (${ev.agent})`;
+        qState.className = 'pill err';
+        setVoiceStrip(true, `Voice ERR`, 'err', `${label}: ${errMsg}`);
+        addFeedNote(`Voicebox Error (${label})`, errMsg);
+      }
+    } catch (e) {
+      clearInterval(speechTimer);
+      out.textContent = String(e);
+      qState.textContent = 'Voice err';
+      qState.className = 'pill err';
+      setVoiceStrip(true, 'Voice ERR', 'err', String(e));
+      addFeedNote(`Voicebox Error (${label})`, String(e));
+    }
   }
+  clearInterval(speechTimer);
   qState.textContent = 'Idle';
   qState.className = 'pill ok';
   speechBusy = false;
+}
+
+function renderThoughtsHtml(thoughts) {
+  if (!Array.isArray(thoughts) || !thoughts.length) return '';
+  return `<details class="thoughts" open><summary>&#129504; Thoughts &amp; Execution Trace (${thoughts.length} steps)</summary>` +
+    thoughts.map(t =>
+      `<div class="thought-row"><span class="t-agent">${esc(t.agent)}</span><span class="t-step">${esc(t.step)}</span><span class="t-detail">${esc(t.detail)}</span></div>`
+    ).join('') + `</details>`;
 }
 function speakTest(agent, label) {
   enqueueSpeechEvents([{ agent, display_name: label, kind: 'direct', text: `${label} online and ready.`, speak: true }]);
@@ -754,12 +828,20 @@ async function runComposer() {
   addFeedCard('You', 'user', `<div>${esc(task)}</div>`);
   const use_live_celtic = document.getElementById('swarmCeltic').checked;
   const sandbox_code = document.getElementById('sbCode').value;
-  const card = addFeedCard('Squad Orchestrator', '', '<div class="muted">Running Track A (Atom &#8594; Evening &#8594; Ara) || Track B (Leo &#8594; Celtic &#8594; Ara)...</div>', 'RUNNING');
+  const card = addFeedCard('Squad Orchestrator', '', '<div class="muted">&#129504; Thinking... Running Track A (Atom &#8594; Evening &#8594; Ara) || Track B (Leo &#8594; Celtic &#8594; Ara) against live Meko...</div>', 'THINKING');
 
-  const res = await (await fetch('/api/command', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ task, urls, use_live_celtic, sandbox_code }),
-  })).json();
+  let res;
+  try {
+    const resp = await fetch('/api/command', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task, urls, use_live_celtic, sandbox_code }),
+    });
+    res = await resp.json();
+  } catch (e) {
+    card.className = 'msg hold';
+    card.innerHTML = `<div class="msg-head"><span>Request Error</span><span class="pill err"><span class="dot"></span>FAIL</span></div><pre>${esc(String(e))}</pre>`;
+    return;
+  }
 
   if (!res.ok) {
     card.className = 'msg hold';
@@ -773,7 +855,7 @@ async function runComposer() {
   } else if (res.mode === 'direct') {
     card.className = 'msg ok';
     card.innerHTML = `<div class="msg-head"><span>${esc(res.display_name)}</span><span class="pill ok"><span class="dot"></span>${esc(res.source)}</span></div>` +
-      `<div>${esc(res.reply)}</div>`;
+      `<div>${esc(res.reply)}</div>` + renderThoughtsHtml(res.thoughts);
   } else {
     const ok = Boolean(res.gatekeeper_approved);
     card.className = 'msg ' + (ok ? 'ok' : 'hold');
@@ -785,7 +867,8 @@ async function runComposer() {
     card.innerHTML = `<div class="msg-head"><span>Ara Gatekeeper · ${res.total_ms}ms · conv ${esc((res.conversation_id||'').slice(0,10))}</span>` +
       `<span class="pill ${ok?'ok':'err'}"><span class="dot"></span>${ok?'APPROVED':'HOLD'}</span></div>` +
       `<div class="chain-grid">${chainHtml}</div>` +
-      `<div class="muted" style="margin-top:7px">${esc(res.spoken_summary || '')}</div>`;
+      `<div class="muted" style="margin-top:7px">${esc(res.spoken_summary || '')}</div>` +
+      renderThoughtsHtml(res.thoughts);
   }
   document.getElementById('swarmTask').value = '';
   if (document.getElementById('speakBack').checked) enqueueSpeechEvents(res.voice_events || []);

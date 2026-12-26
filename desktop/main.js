@@ -20,6 +20,8 @@ const cfg = require("./workbench.desktop.json");
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("disable-gpu");
 app.commandLine.appendSwitch("disable-gpu-compositing");
+// Never block Voicebox <audio> autoplay after async synthesis finishes
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
 let mainWin = null;
 let workbenchView = null;

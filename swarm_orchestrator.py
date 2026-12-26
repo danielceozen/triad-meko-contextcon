@@ -400,6 +400,11 @@ def handle_direct_command(
         source = "live_meko_recall"
 
     mem = meko.add_memory(name, f"DIRECT CALL: {clean} -> {reply}", tags=["direct", key])
+    thoughts = [
+        {"agent": name, "step": "Wake Word", "detail": f"Direct call routed to {name} (source={source})."},
+        {"agent": name, "step": "Context Lookup", "detail": _short_reason(f"Query: {clean} | Reply: {reply}", 240)},
+        {"agent": name, "step": "Meko Logged", "detail": f"Stored direct turn in conversation {conv_id} (memory_id={_mid(mem)})."},
+    ]
     return {
         "ok": True,
         "mode": "direct",
@@ -410,5 +415,6 @@ def handle_direct_command(
         "datapack_id": dp_id,
         "conversation_id": conv_id,
         "memory_id": _mid(mem),
+        "thoughts": thoughts,
         "voice_events": [make_voice_event(key, "direct", reply, speak=True)],
     }

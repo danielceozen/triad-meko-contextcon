@@ -270,6 +270,16 @@ def run_swarm(
         model="atom-swarm-chained",
     )
 
+    thoughts = [
+        {"agent": "Atom", "step": "Track A · Plan", "detail": f"{atom_res['summary']} (memory_id={atom_res['memory_id']}, {atom_res['ms']}ms)"},
+        {"agent": "Evening", "step": "Track A · Checks Atom", "detail": f"[{ev_check['status']}] {ev_check['reason']} ({ev_check['ms']}ms)"},
+        {"agent": "Ara", "step": "Track A · Checks Evening", "detail": f"[{ara_ev_check['status']}] {ara_ev_check['reason']} ({ara_ev_check['ms']}ms)"},
+        {"agent": "Leo", "step": "Track B · Sandbox", "detail": f"exit_code={leo_exit} stdout={(leo_res['sandbox'].get('stdout') or '').strip()[:140]} ({leo_res['ms']}ms)"},
+        {"agent": "Celtic", "step": f"Track B · Checks Leo ({celt_check['model']})", "detail": f"[{celt_check['status']}] {celt_check['reason']} ({celt_check['ms']}ms)"},
+        {"agent": "Ara", "step": "Track B · Checks Celtic", "detail": f"[{ara_celt_check['status']}] {ara_celt_check['reason']} ({ara_celt_check['ms']}ms)"},
+        {"agent": "Ara", "step": "Final Gatekeeper", "detail": f"[{gate['status']}] Artifact={artifact_name} | {gate['message']}"},
+    ]
+
     return {
         "ok": True,
         "mode": "squad",
@@ -281,6 +291,7 @@ def run_swarm(
         "attached_urls": attached_urls,
         "fetched_pages": fetched_pages,
         "review_chain": clean_chain,
+        "thoughts": thoughts,
         "gatekeeper_approved": gate["approved"],
         "gatekeeper": gate,
         "voice_events": voice_events,
