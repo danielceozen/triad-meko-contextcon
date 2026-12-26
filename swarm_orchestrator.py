@@ -55,7 +55,7 @@ _ALIAS_TO_AGENT = {alias: key for key, aliases in _AGENT_ALIASES.items() for ali
 _ALIAS_PATTERN = "|".join(sorted(_ALIAS_TO_AGENT.keys(), key=len, reverse=True))
 
 _URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
-_HEADCOUNT_RE = re.compile(r"\b(head\s*count|sound\s*off|roll\s*call|squad\s*check\s*in)\b", re.IGNORECASE)
+_HEADCOUNT_RE = re.compile(r"\b(head\s*count|sound\s*off|roll\s*call|row\s*call|squad\s*check\s*in)\b", re.IGNORECASE)
 _DIRECT_START_RE = re.compile(
     rf"^\s*(?:hey|yo|ok|okay|hi|hello|listen)?[\s,:-]*({_ALIAS_PATTERN})\b[\s,:-]*(.*)$",
     re.IGNORECASE | re.DOTALL,
@@ -93,16 +93,54 @@ def _load_system_prompt(agent_key: str) -> str:
     return f"You are {DISPLAY_NAMES.get(agent_key, agent_key)}, part of Daniel's squad (Evening = Atom - Ara - Leo - Celtic). Be direct, honest, concise, and helpful."
 
 
-def _llm_think(agent_key: str, prompt: str, *, max_tokens: int = 160, temperature: float = 0.25) -> Dict[str, Any]:
-    """Call real xAI LLM with the agent's exact system_prompt pass_through. No fake fallback."""
-    if not os.environ.get("XAI_API_KEY", "").strip():
-        return {"ok": False, "model": "skipped", "reply": "", "error": "XAI_API_KEY unset (no fake fallback)."}
+def _ollama_chat(agent_key: str, prompt: str, *, max_tokens: int = 160, temperature: float = 0.25) -> Dict[str, Any]:
+    """Call local Ollama (zero cloud API key, zero xAI usage) for Atom/Evening/Ara/Leo."""
+    import urllib.request
+
+    base_url = os.environ.get("LOCAL_LLM_URL", "http://127.0.0.1:11434").strip().rstrip("/")
+    model = os.environ.get("LOCAL_LLM_MODEL", "llama3.2:1b").strip() or "llama3.2:1b"
+    sys_prompt = _load_system_prompt(agent_key)
+    payload = {
+        "model": model,
+        "stream": False,
+        "keep_alive": "30m",
+        "options": {"temperature": temperature, "num_predict": max_tokens, "num_ctx": 1024},
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": scrub_secrets(prompt)},
+        ],
+    }
     try:
-        sys_prompt = None if agent_key == "celtic" else _load_system_prompt(agent_key)
+        req = urllib.request.Request(
+            f"{base_url}/api/chat",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=12.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        reply = str(((data.get("message") or {}).get("content")) or "").strip()
+        if not reply:
+            return {"ok": False, "model": f"ollama:{model}", "reply": "", "error": "Empty local Ollama response."}
+        return {"ok": True, "model": f"local:{model}", "reply": reply, "error": ""}
+    except Exception as e:
+        return {"ok": False, "model": "local_offline", "reply": "", "error": f"Local Ollama unavailable ({scrub_secrets(str(e))[:120]})"}
+
+
+def _llm_think(agent_key: str, prompt: str, *, max_tokens: int = 160, temperature: float = 0.25) -> Dict[str, Any]:
+    """Strict routing rule:
+      - Celtic ONLY uses XAI_API_KEY (Grok 3 Mini verbatim pass_through).
+      - Atom, Evening, Ara, Leo stay strictly on local Ollama + live Meko (NEVER xAI).
+    """
+    if agent_key.strip().lower() != "celtic":
+        return _ollama_chat(agent_key, prompt, max_tokens=max_tokens, temperature=temperature)
+    if not os.environ.get("XAI_API_KEY", "").strip():
+        return {"ok": False, "model": "skipped", "reply": "", "error": "XAI_API_KEY unset (Celtic only; no fake fallback)."}
+    try:
         res = chat_completion(
             "Grok 3 Mini",
             scrub_secrets(prompt),
-            system_prompt=sys_prompt,
+            system_prompt=None,  # verbatim config/identity_prompt.txt
             temperature=temperature,
             max_tokens=max_tokens,
             timeout=25.0,
@@ -550,7 +588,9 @@ def handle_direct_command(
 
     llm_reply = ""
     source = "live_meko_recall"
-    if use_live_celtic and os.environ.get("XAI_API_KEY", "").strip():
+    # Celtic uses XAI_API_KEY only; Atom/Evening/Ara/Leo always use local Ollama + live Meko!
+    should_think = (not meko.allow_offline_test_store) and (use_live_celtic if key == "celtic" else True)
+    if should_think:
         mem_ctx = ("\nRelevant Meko memory:\n- " + "\n- ".join(snippets)) if snippets else ""
         is_casual = not _CODE_OR_TASK_RE.search(clean)
         tone_rule = (
@@ -566,7 +606,7 @@ def handle_direct_command(
         )
         if llm["ok"] and llm["reply"]:
             llm_reply = llm["reply"]
-            source = f"live_llm:{llm['model']}"
+            source = llm["model"]
 
     if llm_reply:
         reply = llm_reply

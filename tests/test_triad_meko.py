@@ -180,6 +180,7 @@ class TestTriadMekoV2(unittest.TestCase):
     def test_parse_command_headcount_direct_and_squad(self) -> None:
         self.assertEqual(parse_command("Hey squad, give me a headcount right now")["mode"], "headcount")
         self.assertEqual(parse_command("Sound off")["mode"], "headcount")
+        self.assertEqual(parse_command("Evening, are you hearing me? And in a row call.")["mode"], "headcount")
         d = parse_command("Hey Evening, check Atom's code on https://mekodata.ai/")
         self.assertEqual(d["mode"], "direct")
         self.assertEqual(d["target"], "evening")

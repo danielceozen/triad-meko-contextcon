@@ -184,7 +184,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <body>
 <div class="app">
   <header class="topbar">
-    <div class="brand"><span class="orb"></span> TRIAD STUDIO <span style="color:var(--dim);font-weight:400">v3.0</span></div>
+    <div class="brand"><span class="orb"></span> TRIAD STUDIO <span style="color:var(--dim);font-weight:400">v3.1</span></div>
     <div class="pills" id="statusPills"><span class="pill">Connecting...</span></div>
     <div class="top-actions">
       <button onclick="runHeadcount()" title="Sequential 5-Voice Roll Call">Headcount</button>
@@ -215,7 +215,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <div class="muted">
               <b>Track A:</b> Atom &#8594; Evening checks Atom &#8594; Ara checks Evening &nbsp;|&nbsp;
               <b>Track B:</b> Leo &#8594; Celtic checks Leo &#8594; Ara checks Celtic &nbsp;&#8594;&nbsp; <b>Ara Gatekeeper</b>.<br/>
-              Speak continuously (click <b>Speak</b> once, click <b>Stop</b> when done), paste any URL, or pick <b>Playwright</b> / <b>Selenium</b> right below to drive a real browser + capture screenshots.
+              Click <b>Hands-Free</b> once and just talk (auto-sends on pause), paste any URL, or pick <b>Playwright</b> / <b>Selenium</b> below to drive a real browser + capture screenshots.
             </div>
           </div>
           <div class="feed" id="missionFeed"></div>
