@@ -194,6 +194,10 @@ class TestTriadMekoV2(unittest.TestCase):
         self.assertEqual(parse_command("Are you getting my message evening")["target"], "evening")
         self.assertEqual(parse_command("Hey Adam, check the plan")["target"], "atom")
         self.assertEqual(parse_command("Aura, status check")["target"], "ara")
+        # Normal everyday non-coding conversation -> chat mode (not code/audit swarm)
+        self.assertEqual(parse_command("How are you guys doing today?")["mode"], "chat")
+        self.assertEqual(parse_command("Tell me a quick joke to lighten the mood")["mode"], "chat")
+        self.assertEqual(parse_command("Fix the Python bug in my server script")["mode"], "squad")
 
     def test_headcount_and_direct_command(self) -> None:
         hc = build_headcount()

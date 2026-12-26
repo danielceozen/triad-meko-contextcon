@@ -9,6 +9,7 @@ Provides:
 """
 from __future__ import annotations
 
+import hashlib
 import array
 import json
 import os
@@ -21,9 +22,39 @@ from typing import Any, Dict, Optional, Tuple
 
 from meko_context import scrub_secrets
 
+ROOT = Path(__file__).resolve().parent
+VOICE_CACHE_DIR = ROOT / "artifacts" / "voice_cache"
 VOICEBOX_URL = os.environ.get("VOICEBOX_URL", "http://127.0.0.1:17493").strip().rstrip("/")
 TARGET_RATE = 24000
 TARGET_FRAMES = TARGET_RATE * 30  # exact 30.000s
+
+
+def _cache_key(agent_name: str, text: str) -> str:
+    norm = f"{agent_name.strip().lower()}|{' '.join(str(text or '').strip().lower().split())}"
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+
+
+def get_cached_audio_path(cache_id: str) -> Path:
+    safe = Path(str(cache_id or "")).name
+    if not safe.endswith(".wav"):
+        safe += ".wav"
+    p = (VOICE_CACHE_DIR / safe).resolve()
+    if p.parent != VOICE_CACHE_DIR.resolve() or not p.exists():
+        raise FileNotFoundError(f"Cached voice clip not found: {safe}")
+    return p
+
+
+def _short_spoken(text: str, max_chars: int = 140) -> str:
+    clean = " ".join(scrub_secrets(str(text or "")).split())
+    if len(clean) <= max_chars:
+        return clean
+    # Trim cleanly at the end of the first sentence if possible
+    for sep in (". ", "! ", "? "):
+        idx = clean.find(sep)
+        if 18 <= idx <= max_chars:
+            return clean[: idx + 1]
+    cut = clean[:max_chars].rsplit(" ", 1)[0].rstrip(",;:")
+    return (cut or clean[:max_chars]).rstrip(".") + "."
 
 
 def status(base_url: str = VOICEBOX_URL) -> Dict[str, Any]:
@@ -72,13 +103,29 @@ def generate_speech(
     timeout_s: float = 120.0,
     retries: int = 2,
     backoff_s: float = 0.7,
+    use_cache: bool = True,
+    max_chars: int = 140,
 ) -> Dict[str, Any]:
+    clean_text = _short_spoken(text, max_chars=max_chars)
+    ck = _cache_key(agent_name, clean_text)
+    cached_file = VOICE_CACHE_DIR / f"{ck}.wav"
+    if use_cache and cached_file.exists() and cached_file.stat().st_size > 1000:
+        return {
+            "ok": True,
+            "agent": agent_name,
+            "profile": agent_name,
+            "generation_id": f"cache_{ck}",
+            "status": "completed",
+            "cached": True,
+            "text": clean_text,
+            "audio_url": f"/api/voicebox/cache/{ck}.wav",
+        }
     pid, exact_name = resolve_profile(agent_name, client_id=client_id, base_url=base_url)
     cid = client_id or exact_name.strip()
     engine = os.environ.get("VOICEBOX_ENGINE", "chatterbox_turbo").strip() or "chatterbox_turbo"
     payload = {
         "profile_id": pid,
-        "text": scrub_secrets(text)[:400],
+        "text": clean_text,
         "language": "en",
         "engine": engine,
     }
@@ -124,6 +171,14 @@ def generate_speech(
             if st in ("completed", "complete", "done", "ready", "failed", "error"):
                 break
             time.sleep(0.5)
+    if wait and gid and st in ("completed", "complete", "done", "ready"):
+        try:
+            audio, _ct = fetch_audio_bytes(gid, base_url=base_url)
+            if audio[:4] == b"RIFF" and use_cache:
+                VOICE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                cached_file.write_bytes(audio)
+        except Exception:
+            pass
     return {
         "ok": st not in ("failed", "error"),
         "agent": agent_name,
@@ -132,7 +187,9 @@ def generate_speech(
         "engine": engine,
         "generation_id": gid,
         "status": st,
+        "cached": False,
         "duration": duration,
+        "text": clean_text,
         "error": gen_error,
         "audio_url": f"/api/voicebox/audio/{gid}" if gid else None,
     }

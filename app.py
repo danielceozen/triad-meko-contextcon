@@ -33,7 +33,7 @@ from atoms_swarm import extract_urls, run_swarm, safe_fetch_preview
 from meko_context import MekoContextClient
 from sandbox_runner import run_python_sandbox, simulate_2qubit_circuit
 from skills_registry import load_catalog
-from swarm_orchestrator import build_headcount, handle_direct_command, parse_command
+from swarm_orchestrator import build_headcount, handle_chat_command, handle_direct_command, parse_command
 
 AGENTS_CFG = json.loads((ROOT / "config" / "agents.json").read_text(encoding="utf-8"))
 PORT = int(os.environ.get("TRIAD_APP_PORT", "8088"))
@@ -739,7 +739,7 @@ async function drainSpeechQueue() {
       if (r.ok && r.audio_url) {
         const srcUrl = r.audio_url + '?t=' + Date.now();
         if (tabPlayer && tabPlayer !== player) tabPlayer.src = srcUrl;
-        setVoiceStrip(true, `Playing: ${label}`, 'ok', ev.text);
+        setVoiceStrip(true, r.cached ? `Instant: ${label}` : `Playing: ${label}`, 'ok', ev.text);
         await new Promise((resolve) => {
           const done = () => { player.removeEventListener('ended', done); player.removeEventListener('error', done); resolve(); };
           player.addEventListener('ended', done);
@@ -852,9 +852,10 @@ async function runComposer() {
     card.className = 'msg ok';
     card.innerHTML = `<div class="msg-head"><span>Headcount</span><span class="pill ok"><span class="dot"></span>5 VOICES</span></div>` +
       res.voice_events.map(e => `<div class="muted"><b>${esc(e.display_name)}:</b> ${esc(e.text)}</div>`).join('');
-  } else if (res.mode === 'direct') {
+  } else if (res.mode === 'direct' || res.mode === 'chat') {
     card.className = 'msg ok';
-    card.innerHTML = `<div class="msg-head"><span>${esc(res.display_name)}</span><span class="pill ok"><span class="dot"></span>${esc(res.source)}</span></div>` +
+    const tag = res.mode === 'chat' ? 'CHAT' : esc(res.source);
+    card.innerHTML = `<div class="msg-head"><span>${esc(res.display_name)}</span><span class="pill ok"><span class="dot"></span>${tag}</span></div>` +
       `<div>${esc(res.reply)}</div>` + renderThoughtsHtml(res.thoughts);
   } else {
     const ok = Boolean(res.gatekeeper_approved);
@@ -1055,6 +1056,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/headcount":
             self._json({"ok": True, "mode": "headcount", "voice_events": build_headcount()})
             return
+        if path.startswith("/api/voicebox/cache/"):
+            cid = path.rsplit("/", 1)[-1]
+            try:
+                p = vb.get_cached_audio_path(cid)
+                self._send(200, p.read_bytes(), "audio/wav")
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 404)
+            return
         if path.startswith("/api/voicebox/audio/"):
             gid = path.rsplit("/", 1)[-1]
             try:
@@ -1120,6 +1129,13 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(handle_direct_command(
                         parsed["target"],
                         parsed.get("body") or task,
+                        meko,
+                        use_live_celtic=bool(body.get("use_live_celtic", True)),
+                    ))
+                    return
+                if parsed["mode"] == "chat":
+                    self._json(handle_chat_command(
+                        task,
                         meko,
                         use_live_celtic=bool(body.get("use_live_celtic", True)),
                     ))

@@ -14,3 +14,5 @@ artifacts/screenshots/
 
 desktop/*.log
 
+artifacts/voice_cache/
+

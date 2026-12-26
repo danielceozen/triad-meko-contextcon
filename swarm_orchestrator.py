@@ -68,6 +68,14 @@ _CONVO_PING_RE = re.compile(
     r"\b(can you hear me|picking me up|getting my message|are you there|you there|do you read|hear me|what'?s up|status check|check in)\b",
     re.IGNORECASE,
 )
+_CODE_OR_TASK_RE = re.compile(
+    r"\b(code|python|javascript|js|html|css|sql|api|bug|fix|error|crash|build|script|file|repo|git|github|"
+    r"deploy|server|database|mongo|meko|sandbox|test|unit|audit|review|security|secret|scrub|pass_through|"
+    r"playwright|selenium|browser|scrape|click|url|website|site|app|program|electron|voicebox|benchmark|"
+    r"function|class|module|architecture|plan|analyze|compare|refactor|optimize|install|setup|debug|"
+    r"prompt|swarm|chain|task|project|hackathon|contextcon|contest|demo|grant|verify|check)\b",
+    re.IGNORECASE,
+)
 
 
 def _load_system_prompt(agent_key: str) -> str:
@@ -128,6 +136,10 @@ def parse_command(transcript: str) -> Dict[str, Any]:
         target = _ALIAS_TO_AGENT[alias]
         if _CONVO_PING_RE.search(text) or len(text.split()) <= 8:
             return {"mode": "direct", "target": target, "body": text, "urls": urls, "text": text}
+
+    # Normal everyday non-coding conversation -> natural reply instead of code/audit boilerplate!
+    if not urls and not _CODE_OR_TASK_RE.search(text):
+        return {"mode": "chat", "target": "evening", "urls": urls, "text": text}
 
     return {"mode": "squad", "target": None, "urls": urls, "text": text}
 
@@ -540,13 +552,17 @@ def handle_direct_command(
     source = "live_meko_recall"
     if use_live_celtic and os.environ.get("XAI_API_KEY", "").strip():
         mem_ctx = ("\nRelevant Meko memory:\n- " + "\n- ".join(snippets)) if snippets else ""
+        is_casual = not _CODE_OR_TASK_RE.search(clean)
+        tone_rule = (
+            "This is a normal everyday conversation (NOT a coding task). Answer warmly, naturally, and concisely in 1-2 short spoken sentences—like talking to Dad. Zero coding jargon, zero logs, zero UUIDs."
+            if is_casual
+            else "Answer Daniel directly and clearly in 1-2 short spoken sentences. Do NOT recite raw UUIDs, logs, or metadata."
+        )
         llm = _llm_think(
             key,
-            f"Daniel spoke directly to you ({name}) in voice chat: \"{clean}\"{mem_ctx}\n\n"
-            "Answer Daniel directly, warmly, and naturally in 1-2 short spoken sentences. "
-            "Do NOT recite raw UUIDs, logs, or metadata. If he asks if you hear him, confirm clearly you hear him loud and clear and ask how you can help.",
+            f"Daniel spoke directly to you ({name}): \"{clean}\"{mem_ctx}\n\n{tone_rule}",
             max_tokens=110,
-            temperature=0.35,
+            temperature=0.4 if is_casual else 0.25,
         )
         if llm["ok"] and llm["reply"]:
             llm_reply = llm["reply"]
@@ -584,3 +600,19 @@ def handle_direct_command(
         "thoughts": thoughts,
         "voice_events": [make_voice_event(key, "direct", reply, speak=True)],
     }
+
+
+def handle_chat_command(
+    text: str,
+    meko: MekoContextClient,
+    *,
+    use_live_celtic: bool = True,
+) -> Dict[str, Any]:
+    """Handle everyday non-coding conversation naturally (NO sandbox, NO audit grid, NO jargon)."""
+    res = handle_direct_command("evening", text, meko, use_live_celtic=use_live_celtic)
+    res["mode"] = "chat"
+    res["thoughts"] = [
+        {"agent": "Evening", "step": "Everyday Chat", "detail": f"Detected normal non-coding question — answered naturally without running code/sandbox chain ({res['source']})."},
+        {"agent": "Evening", "step": "Spoken Reply", "detail": _short_reason(res["reply"], 200)},
+    ]
+    return res
