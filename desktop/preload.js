@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("workbenchDesktop", {
   isDesktop: true,
+  getRuntimeInfo: () => ipcRenderer.invoke("runtime:info"),
   navigateSideBrowser: (url) => ipcRenderer.invoke("side-browser:navigate", url),
   reloadSideBrowser: () => ipcRenderer.invoke("side-browser:reload"),
   backSideBrowser: () => ipcRenderer.invoke("side-browser:back"),

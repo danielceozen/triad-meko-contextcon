@@ -12,3 +12,5 @@ desktop/node_modules/
 
 artifacts/screenshots/
 
+desktop/*.log
+

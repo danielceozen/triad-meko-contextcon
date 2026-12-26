@@ -1,9 +1,17 @@
-// main.js — Triad + Leo + Celtic · Antigravity-Style Desktop Shell v3.0
-// 3-View Layout:
-//   Left  (60%): Studio Workbench IDE UI (http://127.0.0.1:8088)
-//   Right top (40% x 42px): Native Side-Browser Toolbar (Back/Forward/Reload/URL/Attach/Shot/Dev)
-//   Right body (40%): Live interactive Chromium side browser (WebContentsView)
+// main.js — Triad Studio v3.1 (Embedded Managed Voicebox Engine + Backend + Antigravity-Style Shell)
+// Directly spawns and owns:
+//   - Local Voicebox server binary (voicebox-server-cuda.exe --parent-pid <pid>) when voicebox_url is local
+//   - Python workbench backend (app.py) when port 8088 is not already listening
+//   - 3-view desktop window:
+//       Left  (60%): Studio Workbench IDE UI
+//       Right top (40% x 42px): Native Side-Browser Toolbar
+//       Right body (40%): Live interactive Chromium side browser (WebContentsView)
+//
+// Voicebox is integrated under its MIT License (see THIRD_PARTY_NOTICES.md).
 const { app, BrowserWindow, WebContentsView, ipcMain, session } = require("electron");
+const { spawn } = require("child_process");
+const http = require("http");
+const os = require("os");
 const path = require("path");
 const fs = require("fs");
 const cfg = require("./workbench.desktop.json");
@@ -18,8 +26,143 @@ let workbenchView = null;
 let barView = null;
 let sideView = null;
 let sideVisible = true;
+let backendProc = null;
+let voiceProc = null;
+let voiceMode = "external"; // "embedded" | "existing_local" | "remote_tailscale" | "missing_binary"
+
 const BAR_HEIGHT = 42;
-const SHOTS_DIR = path.join(__dirname, "..", "artifacts", "screenshots");
+const REPO_ROOT = path.join(__dirname, "..");
+const SHOTS_DIR = path.join(REPO_ROOT, "artifacts", "screenshots");
+
+function httpOk(urlStr, timeoutMs = 1200) {
+  return new Promise((resolve) => {
+    try {
+      const req = http.get(urlStr, { timeout: timeoutMs }, (res) => {
+        res.resume();
+        resolve(res.statusCode >= 200 && res.statusCode < 500);
+      });
+      req.on("error", () => resolve(false));
+      req.on("timeout", () => { req.destroy(); resolve(false); });
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+async function waitForHttp(urlStr, maxWaitMs = 20000) {
+  const end = Date.now() + maxWaitMs;
+  while (Date.now() < end) {
+    if (await httpOk(urlStr, 1000)) return true;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return false;
+}
+
+function isLocalUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    return u.hostname === "127.0.0.1" || u.hostname === "localhost";
+  } catch (_) {
+    return false;
+  }
+}
+
+function findPythonExe() {
+  for (const cand of ["C:\\Python314\\python.exe", "C:\\Python312\\python.exe"]) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  return "python";
+}
+
+function findVoiceboxServerBinary() {
+  const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+  const candidates = [
+    path.join(appData, "sh.voicebox.app", "backends", "cuda", "voicebox-server-cuda.exe"),
+    path.join(appData, "sh.voicebox.app", "backends", "cpu", "voicebox-server.exe"),
+    "C:\\Program Files\\Voicebox\\voicebox-server.exe"
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || null;
+}
+
+function logLine(file, msg) {
+  try {
+    fs.appendFileSync(path.join(__dirname, file), `[${new Date().toISOString()}] ${msg}\n`);
+  } catch (_) {}
+}
+
+async function ensureEmbeddedVoicebox() {
+  const vbUrl = String((cfg.audio && cfg.audio.voicebox_url) || "http://127.0.0.1:17493").trim().replace(/\/+$/, "");
+  if (!isLocalUrl(vbUrl)) {
+    voiceMode = "remote_tailscale";
+    return;
+  }
+  if (await httpOk(`${vbUrl}/health`, 1200)) {
+    voiceMode = "existing_local";
+    return;
+  }
+  const bin = findVoiceboxServerBinary();
+  if (!bin) {
+    voiceMode = "missing_binary";
+    logLine("voicebox_embedded.log", "No Voicebox server binary found to spawn inside Triad Studio.");
+    return;
+  }
+  const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+  const dataDir = path.join(appData, "sh.voicebox.app");
+  const port = new URL(vbUrl).port || "17493";
+  const outFd = fs.openSync(path.join(__dirname, "voicebox_embedded.log"), "a");
+  try {
+    voiceProc = spawn(
+      bin,
+      ["--data-dir", dataDir, "--port", port, "--parent-pid", String(process.pid), "--host", "0.0.0.0"],
+      {
+        windowsHide: true,
+        stdio: ["ignore", outFd, outFd],
+        env: { ...process.env }
+      }
+    );
+    voiceMode = "embedded";
+    voiceProc.on("exit", (code) => {
+      logLine("voicebox_embedded.log", `Embedded voicebox-server exited (code=${code})`);
+      voiceProc = null;
+    });
+    logLine("voicebox_embedded.log", `Spawned embedded ${bin} (pid=${voiceProc.pid}, parent=${process.pid})`);
+    await waitForHttp(`${vbUrl}/health`, 15000);
+  } catch (e) {
+    voiceMode = "missing_binary";
+    logLine("voicebox_embedded.log", `Spawn failed: ${e}`);
+  }
+}
+
+async function ensureBackendRunning() {
+  const apiUrl = String((cfg.backend && cfg.backend.url) || "http://127.0.0.1:8088").trim().replace(/\/+$/, "");
+  if (await httpOk(`${apiUrl}/api/status`, 1000)) return;
+  const py = findPythonExe();
+  const vbUrl = String((cfg.audio && cfg.audio.voicebox_url) || "http://127.0.0.1:17493").trim().replace(/\/+$/, "");
+  const outFd = fs.openSync(path.join(__dirname, "backend_embedded.log"), "a");
+  backendProc = spawn(py, [path.join(REPO_ROOT, "app.py")], {
+    cwd: REPO_ROOT,
+    windowsHide: true,
+    stdio: ["ignore", outFd, outFd],
+    env: { ...process.env, VOICEBOX_URL: vbUrl }
+  });
+  backendProc.on("exit", (code) => {
+    logLine("backend_embedded.log", `Embedded app.py exited (code=${code})`);
+    backendProc = null;
+  });
+  logLine("backend_embedded.log", `Spawned embedded app.py (pid=${backendProc.pid})`);
+  await waitForHttp(`${apiUrl}/api/status`, 10000);
+}
+
+function stopManagedChildren() {
+  if (voiceProc && !voiceProc.killed) {
+    try { voiceProc.kill(); } catch (_) {}
+    voiceProc = null;
+  }
+  if (backendProc && !backendProc.killed) {
+    try { backendProc.kill(); } catch (_) {}
+    backendProc = null;
+  }
+}
 
 function safeHttpUrl(raw) {
   const s = String(raw || "").trim();
@@ -60,7 +203,7 @@ function pushUrlUpdate() {
   } catch (_) {}
 }
 
-function createWindow() {
+async function createWindow() {
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     const url = webContents.getURL() || "";
     if (permission === "media" && url.startsWith("http://127.0.0.1:")) {
@@ -69,10 +212,14 @@ function createWindow() {
     return callback(false);
   });
 
+  // Start embedded backend + Voicebox inside Triad Studio before painting the UI
+  await ensureBackendRunning();
+  ensureEmbeddedVoicebox(); // runs async in background so window appears fast!
+
   mainWin = new BrowserWindow({
     width: 1580,
     height: 940,
-    title: "Triad Studio · Antigravity-Style Agent Desktop v3.0",
+    title: "Triad Studio · Integrated Agent Desktop v3.1",
     backgroundColor: "#0d1117",
     autoHideMenuBar: true
   });
@@ -106,10 +253,7 @@ function createWindow() {
   mainWin.contentView.addChildView(sideView);
 
   workbenchView.webContents.on("did-fail-load", (_e, code, desc, url) => {
-    fs.appendFileSync(
-      path.join(__dirname, "desktop_err.log"),
-      `[${new Date().toISOString()}] workbench load failed (${code}): ${desc} @ ${url}\n`
-    );
+    logLine("desktop_err.log", `workbench load failed (${code}): ${desc} @ ${url}`);
   });
 
   sideView.webContents.on("did-navigate", pushUrlUpdate);
@@ -129,6 +273,14 @@ function createWindow() {
     sideView = null;
   });
 }
+
+ipcMain.handle("runtime:info", () => ({
+  ok: true,
+  voice_mode: voiceMode,
+  voice_pid: voiceProc ? voiceProc.pid : null,
+  backend_pid: backendProc ? backendProc.pid : null,
+  voicebox_url: (cfg.audio && cfg.audio.voicebox_url) || "http://127.0.0.1:17493"
+}));
 
 ipcMain.handle("side-browser:navigate", async (_e, rawUrl) => {
   const url = safeHttpUrl(rawUrl);
@@ -205,6 +357,8 @@ ipcMain.handle("side-browser:set-visible", (_e, visible) => {
 });
 
 app.whenReady().then(createWindow);
+app.on("before-quit", stopManagedChildren);
 app.on("window-all-closed", () => {
+  stopManagedChildren();
   if (process.platform !== "darwin") app.quit();
 });
