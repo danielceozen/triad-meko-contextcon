@@ -415,9 +415,10 @@ def check_atom_by_evening(
     fetched_pages: List[Dict[str, Any]],
     meko: MekoContextClient,
     *,
+    leo_summary: str = "",
     use_live_llm: bool = True,
 ) -> Dict[str, Any]:
-    """Evening checks Atom's actual plan (real LLM critique when XAI_API_KEY is set)."""
+    """Evening checks Atom's actual plan (sees Leo's real sandbox result when code ran)."""
     issues: List[str] = []
     mem_id = atom_res.get("memory_id")
     plan = (atom_res.get("plan") or "").strip()
@@ -439,13 +440,15 @@ def check_atom_by_evening(
     model = "deterministic"
     reason = ""
     llm_err = ""
+    leo_ctx = f"Track B (Leo real sandbox execution): {leo_summary[:360]}\n\n" if leo_summary else ""
 
     if not issues and use_live_llm:
         llm = _llm_think(
             "evening",
             f"Daniel asked: {task}\n\nAtom's plan:\n{plan[:1400]}\n\n"
+            + leo_ctx
             + (f"Prior Meko context:\n- " + "\n- ".join(snippets) + "\n\n" if snippets else "")
-            + "Review Atom's plan directly for Daniel. Start with plain PASS or HOLD (no markdown asterisks), then 1-2 crisp sentences checking whether Atom actually answered what Daniel asked.",
+            + "Review Atom's plan directly for Daniel (crediting Track B/Leo's real sandbox run if present instead of holding Atom for not running code himself). Start with plain PASS or HOLD (no markdown asterisks), then 1-2 crisp sentences.",
             max_tokens=600,
             temperature=0.2,
         )
@@ -579,7 +582,7 @@ def check_leo_by_celtic(
             prompt = (
                 f"You are Celtic checking Leo's verification for Daniel's message: {task}\n"
                 f"No custom sandbox code was submitted for this request.\n"
-                f"Leo's note:\n{leo_res.get('summary', '')[:950]}"
+                f"Leo's note:\n{leo_res.get('summary', '')[:2000]}"
             )
         if browser_context:
             prompt += f"\nAttached browser context:\n{browser_context[:600]}"

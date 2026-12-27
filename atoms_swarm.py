@@ -14,12 +14,14 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional
 
 from meko_context import MekoContextClient
+from noncode_packet import build_track_b_noncode_packet, format_packet_for_celtic
 from recall_evidence_packer import build_leo_recall_summary, extract_recall_evidence
 from sandbox_runner import run_python_sandbox
 from swarm_orchestrator import (
@@ -121,6 +123,12 @@ def run_swarm(
     is_boilerplate = code_clean.replace("\r\n", "\n") == _DEFAULT_BOILERPLATE_CODE
     run_code = "" if (not code_clean or is_boilerplate) else code_clean
 
+    # Shared lightweight signals so Track A & Track B reconcile REAL evidence (zero blind holds!)
+    atom_plan_ready = threading.Event()
+    shared_atom: Dict[str, str] = {"plan": ""}
+    leo_sb_ready = threading.Event()
+    shared_leo: Dict[str, str] = {"summary": ""}
+
     # Track A: Atom -> Evening checks Atom -> Ara checks Evening
     def lane_planning_and_code() -> Dict[str, Any]:
         ts = time.time()
@@ -133,7 +141,7 @@ def run_swarm(
         )
         atom_model = "deterministic"
         if use_live_celtic:
-            prompt = f"Daniel says: {clean_task}\n"
+            prompt = f"Daniel says: {clean_task}\nActive Meko datapack: {meko.datapack} ({dp_id})\n"
             if browser_context:
                 prompt += f"\nAttached web page context:\n{browser_context[:900]}\n"
             if snippets:
@@ -155,6 +163,8 @@ def run_swarm(
                 plan_text += f" | Attached URLs: {', '.join(attached_urls)}"
 
         atom_mem = meko.add_memory("Atom", f"SWARM PLAN ({atom_model}): {plan_text}", tags=["swarm", "plan"])
+        shared_atom["plan"] = plan_text
+        atom_plan_ready.set()
         atom_res = {
             "agent": "Atom",
             "role": "Co-Lead · Reasoning & Planning",
@@ -166,7 +176,16 @@ def run_swarm(
         }
 
         te = time.time()
-        ev_check = check_atom_by_evening(atom_res, clean_task, fetched_pages, meko, use_live_llm=use_live_celtic)
+        if run_code:
+            leo_sb_ready.wait(timeout=10.0)
+        ev_check = check_atom_by_evening(
+            atom_res,
+            clean_task,
+            fetched_pages,
+            meko,
+            leo_summary=shared_leo["summary"] if run_code else "",
+            use_live_llm=use_live_celtic,
+        )
         ev_check["ms"] = int((time.time() - te) * 1000)
 
         ta = time.time()
@@ -183,6 +202,8 @@ def run_swarm(
             sb["ran"] = True
             leo_note = f"SWARM VERIFY: exit_code={sb['exit_code']} stdout={sb['stdout'][:120]}"
             leo_summary = f"Sandbox exit_code={sb['exit_code']} ({sb['duration_ms']}ms): {(sb['stdout'] or sb['stderr']).strip()[:120]}"
+            shared_leo["summary"] = leo_summary
+            leo_sb_ready.set()
         else:
             sb = {"ok": True, "ran": False, "exit_code": 0, "stdout": "", "stderr": "", "duration_ms": 0}
             prior_hits = meko.search(clean_task, top_k=6)
@@ -193,8 +214,26 @@ def run_swarm(
                 max_total_chars=900,
             )
             if ev["count"] > 0:
-                leo_summary = build_leo_recall_summary(ev, clean_task)
-                leo_note = f"SWARM VERIFY (no sandbox code): {leo_summary[:700]}"
+                atom_plan_ready.wait(timeout=12.0)
+                pkt = build_track_b_noncode_packet(
+                    clean_task,
+                    ev["ids"],
+                    ev["snippets"],
+                    str(conv_id or ""),
+                    ["Atom[LOGGED]", "Evening[TRACK_A]", "Leo[LOGGED]", "Celtic[REVIEWING_NOW]", "Ara_Final[WRITES_AUDIT_ARTIFACT_NEXT]"],
+                    deliverable_preview=shared_atom["plan"][:1100],
+                )
+                # Combine full non-truncated Meko recall + full Atom deliverable (never [:380]!)
+                leo_summary = (
+                    f"Active Meko datapack: {meko.datapack} ({dp_id}) | conv={conv_id}\n"
+                    f"{build_leo_recall_summary(ev, clean_task)}\n\n"
+                    f"Track B Non-Code Evidence Packet (status={pkt['status']}):\n"
+                    f"Verified Prior IDs: {', '.join(pkt['prior_ids'])}\n"
+                    f"Pipeline Hops: {', '.join(pkt['expected_hops'])}\n"
+                    f"Full Deliverable Under Review:\n{shared_atom['plan'][:1100]}\n"
+                    f"Note: Ara writes the combined Swarm_Audit_*.md artifact immediately after Celtic's review (by design)."
+                )
+                leo_note = f"SWARM VERIFY (no sandbox code, status={pkt['status']}): {leo_summary[:900]}"
             else:
                 leo_note = f"SWARM VERIFY: no custom sandbox code and 0 prior Meko memory hits for: {clean_task[:120]}"
                 leo_summary = "No custom sandbox code needed; 0 prior Meko memory hits found."
